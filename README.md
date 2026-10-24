@@ -1,14 +1,14 @@
 # NJU Auto Login Helper
 
-当前版本：`v0.3.1`
+当前版本：`v0.3.2`
 
 Chrome/Edge Manifest V3 扩展，自动登录南京大学统一身份认证
 
 ## 下载
 
-- [下载 ZIP（推荐开发者模式安装）](https://github.com/Insouciant21/nju-auto-auth-web/releases/download/v0.3.1/nju-auto-login-helper-v0.3.1.zip)
-- [下载 CRX](https://github.com/Insouciant21/nju-auto-auth-web/releases/download/v0.3.1/nju-auto-login-helper-v0.3.1.crx)
-- [查看完整 Release](https://github.com/Insouciant21/nju-auto-auth-web/releases/tag/v0.3.1)
+- [下载 ZIP（推荐开发者模式安装）](https://github.com/Insouciant21/nju-auto-auth-web/releases/download/v0.3.2/nju-auto-login-helper-v0.3.2.zip)
+- [下载 CRX](https://github.com/Insouciant21/nju-auto-auth-web/releases/download/v0.3.2/nju-auto-login-helper-v0.3.2.crx)
+- [查看完整 Release](https://github.com/Insouciant21/nju-auto-auth-web/releases/tag/v0.3.2)
 
 ## 功能
 
