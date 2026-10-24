@@ -163,8 +163,8 @@ export async function dragSlider(slider, offset) {
   };
 
   slider.dispatchEvent(mouseEvent("mousedown", startX, startY));
-  await sleep(55);
-  var steps = 75;
+  await sleep(30);
+  var steps = 45;
   for (var i = 1; i <= steps; i++) {
     var progress = i / steps;
     var eased = progress < 0.5
@@ -172,9 +172,9 @@ export async function dragSlider(slider, offset) {
       : 1 - Math.pow(-2 * progress + 2, 2) / 2;
     var jitter = Math.sin(progress * 7) * 2;
     document.dispatchEvent(mouseEvent("mousemove", startX + offset * eased + Math.sin(progress * Math.PI) * 1.2, startY + jitter));
-    await sleep(14 + (i % 4) * 3);
+    await sleep(8 + (i % 4) * 2);
   }
   document.dispatchEvent(mouseEvent("mousemove", startX + offset + 1, startY));
-  await sleep(70);
+  await sleep(50);
   document.dispatchEvent(mouseEvent("mouseup", startX + offset, startY));
 }
