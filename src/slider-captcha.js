@@ -1,4 +1,4 @@
-import { bitmapToGray, canny, matchTemplateCcoeffNormed } from "../node_modules/ddddocr-node/dist/browser/utils/cv-utils.js";
+import { bitmapToGray, canny, matchTemplateCcoeffNormed } from "./cv-utils.js";
 
 function waitForImage(image) {
   if (image.complete && image.naturalWidth > 0) return Promise.resolve(image);

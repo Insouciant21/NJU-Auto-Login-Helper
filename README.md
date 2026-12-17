@@ -1,14 +1,14 @@
 # NJU Auto Login Helper
 
-当前版本：`v0.3.2`
+当前版本：`v0.3.3`
 
 Chrome/Edge Manifest V3 扩展，自动登录南京大学统一身份认证
 
 ## 下载
 
-- [下载 ZIP（推荐开发者模式安装）](https://github.com/Insouciant21/nju-auto-auth-web/releases/download/v0.3.2/nju-auto-login-helper-v0.3.2.zip)
-- [下载 CRX](https://github.com/Insouciant21/nju-auto-auth-web/releases/download/v0.3.2/nju-auto-login-helper-v0.3.2.crx)
-- [查看完整 Release](https://github.com/Insouciant21/nju-auto-auth-web/releases/tag/v0.3.2)
+- [下载 ZIP（推荐开发者模式安装）](https://github.com/Insouciant21/nju-auto-auth-web/releases/download/v0.3.3/nju-auto-login-helper-v0.3.3.zip)
+- [下载 CRX](https://github.com/Insouciant21/nju-auto-auth-web/releases/download/v0.3.3/nju-auto-login-helper-v0.3.3.crx)
+- [查看完整 Release](https://github.com/Insouciant21/nju-auto-auth-web/releases/tag/v0.3.3)
 
 ## 功能
 
@@ -39,5 +39,5 @@ Chrome/Edge Manifest V3 扩展，自动登录南京大学统一身份认证
 
 ## 致谢
 
-- ddddocr 的 JavaScript 实现和模型来自 [ddddocr-node](https://github.com/renhaoyeh/ddddocr-node)（MIT License）
+- ddddocr 的模型和滑块匹配所用的 Canny / 模板匹配算法来自 [ddddocr-node](https://github.com/renhaoyeh/ddddocr-node)（MIT License，模型文件已内置于 `ddddocr/`，算法已内联在 `src/cv-utils.js`）
 - ONNX 运行时使用 [onnxruntime-web](https://github.com/Microsoft/onnxruntime)（MIT License）

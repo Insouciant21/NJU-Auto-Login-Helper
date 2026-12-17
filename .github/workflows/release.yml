@@ -35,7 +35,7 @@ jobs:
           PKG="nju-auto-login-helper-v${{ steps.version.outputs.VERSION }}"
           mkdir -p "release/$PKG"
           cp manifest.json "release/$PKG/"
-          cp popup.html popup.js "release/$PKG/"
+          cp popup.html "release/$PKG/"
           cp options.html styles.css "release/$PKG/"
           cp -r dist "release/$PKG/"
           echo "PKG_DIR=release/$PKG" >> "$GITHUB_OUTPUT"

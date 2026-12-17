@@ -138,3 +138,56 @@
   color: #2f855a;
   font-size: 14px;
 }
+
+.nju-popup {
+  margin: 0;
+  width: 300px;
+  padding: 16px;
+  background: #ffffff;
+}
+
+.nju-popup,
+.nju-popup * {
+  box-sizing: border-box;
+}
+
+.nju-popup h1 {
+  margin: 0 0 2px;
+  font-size: 15px;
+}
+
+.nju-popup__sub {
+  margin: 0 0 14px;
+  color: #8899aa;
+  font-size: 11px;
+}
+
+.nju-popup .nju-options__form {
+  gap: 12px;
+}
+
+.nju-popup__checks {
+  display: grid;
+  gap: 8px;
+}
+
+.nju-popup .nju-field {
+  gap: 4px;
+  font-size: 12px;
+}
+
+.nju-popup .nju-field input {
+  height: 32px;
+  padding: 4px 8px;
+  border-radius: 5px;
+}
+
+.nju-popup .nju-check {
+  font-size: 13px;
+}
+
+.nju-popup .nju-actions button {
+  flex: 1;
+  min-height: 34px;
+  padding: 4px 8px;
+}

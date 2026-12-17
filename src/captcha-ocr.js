@@ -29,10 +29,23 @@ async function _doInit(modelRoot) {
   var charsetResponse = await fetch(root + CHARSET_NAME);
   if (!charsetResponse.ok) throw new Error("Fetch charset " + charsetResponse.status);
   _charset = await charsetResponse.json();
-  _session = await ort.InferenceSession.create(modelData, {
-    executionProviders: ["webgl", "wasm"]
-  });
-  _ready = true;
+  // WebGL may be unavailable (or reject this quantized LSTM graph) on some
+  // machines. A failing provider listed first aborts session creation, so
+  // try providers one at a time and fall back to WASM.
+  var backends = ["webgl", "wasm"];
+  var lastError = null;
+  for (var i = 0; i < backends.length; i++) {
+    try {
+      _session = await ort.InferenceSession.create(modelData, {
+        executionProviders: [backends[i]]
+      });
+      _ready = true;
+      return;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError || new Error("No usable ONNX Runtime backend");
 }
 
 export function isReady() { return _ready; }
