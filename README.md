@@ -1,14 +1,14 @@
 # NJU Auto Login Helper
 
-当前版本：`v0.3.3`
+当前版本：`v0.3.4`
 
 Chrome/Edge Manifest V3 扩展，自动登录南京大学统一身份认证
 
 ## 下载
 
-- [下载 ZIP（推荐开发者模式安装）](https://github.com/Insouciant21/nju-auto-auth-web/releases/download/v0.3.3/nju-auto-login-helper-v0.3.3.zip)
-- [下载 CRX](https://github.com/Insouciant21/nju-auto-auth-web/releases/download/v0.3.3/nju-auto-login-helper-v0.3.3.crx)
-- [查看完整 Release](https://github.com/Insouciant21/nju-auto-auth-web/releases/tag/v0.3.3)
+- [下载 ZIP（推荐开发者模式安装）](https://github.com/Insouciant21/NJU-Auto-Login-Helper/releases/download/v0.3.4/nju-auto-login-helper-v0.3.4.zip)
+- [下载 CRX](https://github.com/Insouciant21/NJU-Auto-Login-Helper/releases/download/v0.3.4/nju-auto-login-helper-v0.3.4.crx)
+- [查看完整 Release](https://github.com/Insouciant21/NJU-Auto-Login-Helper/releases/tag/v0.3.4)
 
 ## 功能
 
@@ -32,6 +32,17 @@ Chrome/Edge Manifest V3 扩展，自动登录南京大学统一身份认证
 如果已经加载过旧版本扩展，修改代码或重新构建后需要在扩展管理页点击“重新加载”，仅刷新登录网页不会更新扩展脚本。
 
 开发期间可以使用 `npm run watch` 持续构建；扩展代码更新后仍需在扩展管理页重新加载扩展。
+
+## 开发环境
+
+项目使用 [mise](https://mise.jdx.dev) 管理 Node.js（版本声明在 `mise.toml`）。首次使用：
+
+```sh
+mise install
+npm ci
+```
+
+Windows 下无需额外安装 Node.js，`mise` 提供的 shim 会解析到 `mise.toml` 指定的版本；未启用 shim 的终端可用 `mise exec -- npm run build`。
 
 ## 发布
 
