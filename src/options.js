@@ -44,12 +44,18 @@
     fields.autoLogin.checked = settings.autoLogin !== false;
   }
 
-  chrome.storage.local.get(DEFAULT_SETTINGS, fillForm);
+  chrome.storage.local.get(DEFAULT_SETTINGS, function (settings) {
+    if (chrome.runtime.lastError) {
+      setStatus("读取设置失败，请重新打开");
+      return;
+    }
+    fillForm(settings);
+  });
 
   form.addEventListener("submit", function (event) {
     event.preventDefault();
     chrome.storage.local.set(readForm(), function () {
-      setStatus("已保存");
+      setStatus(chrome.runtime.lastError ? "保存失败，请重试" : "已保存");
     });
   });
 

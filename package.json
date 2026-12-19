@@ -5,7 +5,7 @@
   "private": true,
   "scripts": {
     "build": "node scripts/copy-ddddocr-models.mjs && esbuild src/content.js --bundle --format=iife --outfile=dist/content.bundle.js && esbuild src/options.js --bundle --format=iife --outfile=dist/options.bundle.js",
-    "test": "node scripts/verify-build.mjs",
+    "test": "node scripts/verify-build.mjs && node --test scripts/behavior.test.mjs",
     "watch": "node scripts/copy-ddddocr-models.mjs && esbuild src/content.js src/options.js --bundle --format=iife --outdir=dist --entry-names=[name].bundle --watch"
   },
   "keywords": [],

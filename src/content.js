@@ -137,11 +137,31 @@ import { findSliderOffset, dragSlider } from "./slider-captcha.js";
   var _captchaRetryCount = 0;
   var _sliderRefreshPending = false;
   var _sliderRetryCount = 0;
+  var _sliderAttempts = 0;
+  var _submitted = false;
+  var _manualEdit = false;
+  var _settingsRevision = 0;
+  var filledValues = new WeakMap();
   var _loginPrimed = false;
   var _runPending = false;
 
+  function fillCredential(field, value) {
+    if (!field || !value || _manualEdit) return;
+    if (filledValues.has(field) ? field.value !== filledValues.get(field) : field.value !== "") return;
+    filledValues.set(field, value);
+    setNativeValue(field, value);
+  }
+
+  function canSubmit(settings) {
+    if (_submitted || _manualEdit || !settings.autoLogin || !settings.autoFill) return false;
+    var username = queryFirst(selectors.username);
+    var password = queryFirst(selectors.password);
+    return Boolean(username && password && settings.studentId && settings.password &&
+      username.value === settings.studentId && password.value === settings.password);
+  }
+
   function invokeLoginButton(button) {
-    if (!isUsableButton(button)) return false;
+    if (_submitted || _manualEdit || !isUsableButton(button)) return false;
     var javascriptLink = button.tagName === "A" &&
       /^javascript:/i.test(button.getAttribute("href") || "");
     if (javascriptLink && !button.dataset.njuLoginGuard) {
@@ -152,6 +172,7 @@ import { findSliderOffset, dragSlider } from "./slider-captcha.js";
       }, true);
       button.dataset.njuLoginGuard = "1";
     }
+    _submitted = true;
     button.click();
     return true;
   }
@@ -170,7 +191,7 @@ import { findSliderOffset, dragSlider } from "./slider-captcha.js";
   }
 
   function scheduleSliderRefresh(settings) {
-    if (_sliderRefreshPending || _sliderRetryCount >= 3) return false;
+    if (_manualEdit || !settings.autoCaptcha || _sliderRefreshPending || _sliderRetryCount >= 3 || _sliderAttempts >= 4) return false;
     var refresh = findSliderRefreshButton();
     if (!refresh) return false;
     var previousKey = getSliderKey();
@@ -178,7 +199,9 @@ import { findSliderOffset, dragSlider } from "./slider-captcha.js";
     _sliderRetryCount += 1;
     _lastSliderKey = "";
     _sliderRequestId += 1;
+    var revision = _settingsRevision;
     window.setTimeout(function () {
+      if (revision !== _settingsRevision) return;
       try {
         var currentRefresh = findSliderRefreshButton();
         if (currentRefresh) currentRefresh.click();
@@ -187,6 +210,7 @@ import { findSliderOffset, dragSlider } from "./slider-captcha.js";
         // image while the request is still in flight; the source-image
         // observer and this delayed check both wait for a new pair.
         window.setTimeout(function () {
+          if (revision !== _settingsRevision) return;
           _sliderRefreshPending = false;
           var currentKey = getSliderKey();
           if (currentKey && currentKey !== previousKey) {
@@ -273,7 +297,7 @@ import { findSliderOffset, dragSlider } from "./slider-captcha.js";
   }
 
   async function trySlideCaptcha(settings) {
-    if (!settings.autoCaptcha || _sliderRefreshPending) return false;
+    if (_manualEdit || !settings.autoCaptcha || _sliderRefreshPending || _sliderAttempts >= 4) return false;
     // NJU keeps these as hidden source images; the visible canvas and handle
     // live inside #sliderDiv.
     var background = document.querySelector("#slider-img1");
@@ -315,15 +339,20 @@ import { findSliderOffset, dragSlider } from "./slider-captcha.js";
         console.warn("[NJU Helper] Slider confidence too low:", confidence);
         return false;
       }
-      _sliderRetryCount = 0;
+      _sliderAttempts += 1;
       addStatus("NJU Helper: 正在识别滑块…", "info");
       await dragSlider(slider, result.offset);
+      if (!isCurrent()) return false;
       var verification = await waitForSliderResult();
+      if (!isCurrent()) return false;
       if (verification === "success") {
         addStatus("NJU Helper: 已完成滑块验证", "success");
         return true;
       }
-      _lastSliderKey = "";
+      if (_sliderAttempts >= 4) {
+        addStatus("NJU Helper: 已停止自动重试，请手动验证", "warning");
+        return false;
+      }
       if (verification === "failed") {
         // longbow.slidercaptcha already calls openSliderCaptcha() after a
         // failed secure verification. Let its new image trigger our source
@@ -331,7 +360,7 @@ import { findSliderOffset, dragSlider } from "./slider-captcha.js";
         // two refresh requests do not race each other.
         addStatus("NJU Helper: 滑块验证失败，等待验证码刷新…", "warning");
         window.setTimeout(function () {
-          if (getSliderKey() === key && !_sliderInFlightKey && !_sliderRefreshPending &&
+          if (isCurrent() && getSliderKey() === key && !_sliderInFlightKey && !_sliderRefreshPending &&
               scheduleSliderRefresh(settings)) {
             addStatus("NJU Helper: 页面未刷新验证码，正在重试…", "warning");
           }
@@ -351,7 +380,7 @@ import { findSliderOffset, dragSlider } from "./slider-captcha.js";
   }
 
   async function tryRecogniseCaptcha(captchaImage, captchaInput, settings) {
-    if (!settings.autoCaptcha) return false;
+    if (_manualEdit || !settings.autoCaptcha) return false;
     var src = captchaImage.currentSrc || captchaImage.src;
     if (!src || src === _lastCaptchaUrl || src === _captchaInFlightSource) return false;
     if (_captchaRetrySource !== src) {
@@ -403,12 +432,12 @@ import { findSliderOffset, dragSlider } from "./slider-captcha.js";
 
           if (settings.autoLogin) {
             window.setTimeout(function () {
-              if (isCurrent() && _lastSubmittedCaptchaUrl !== src) {
+              if (isCurrent() && canSubmit(settings) && captchaInput.value === result.text && _lastSubmittedCaptchaUrl !== src) {
                 var loginBtn = findLoginButton();
                 if (loginBtn) {
                   _lastSubmittedCaptchaUrl = src;
                   if (invokeLoginButton(loginBtn)) {
-                    addStatus("NJU Helper: 已自动登录", "success");
+                    addStatus("NJU Helper: 已提交登录请求", "info");
                   }
                 }
               }
@@ -462,11 +491,17 @@ import { findSliderOffset, dragSlider } from "./slider-captcha.js";
   // ── Main ─────────────────────────────────────────────────────────
 
   function primeLoginAfterFill(settings) {
-    if (!settings.autoLogin || !settings.autoFill || _loginPrimed) return;
+    if (_loginPrimed || !canSubmit(settings) || queryFirst(selectors.captchaInput)) return;
     var loginBtn = findLoginButton();
     if (!loginBtn) return;
     _loginPrimed = true;
+    var revision = _settingsRevision;
     window.setTimeout(function () {
+      if (revision !== _settingsRevision) return;
+      if (!canSubmit(settings) || queryFirst(selectors.captchaInput)) {
+        _loginPrimed = false;
+        return;
+      }
       if (invokeLoginButton(loginBtn)) {
         addStatus("NJU Helper: 已填入密码，正在获取验证码…", "info");
       } else {
@@ -482,12 +517,8 @@ import { findSliderOffset, dragSlider } from "./slider-captcha.js";
     var captchaImage  = queryFirst(selectors.captchaImage);
 
     if (settings.autoFill) {
-      if (usernameInput && settings.studentId) {
-        setNativeValue(usernameInput, settings.studentId);
-      }
-      if (passwordInput && settings.password) {
-        setNativeValue(passwordInput, settings.password);
-      }
+      fillCredential(usernameInput, settings.studentId);
+      fillCredential(passwordInput, settings.password);
     }
 
     if (settings.autoFill && usernameInput && passwordInput && settings.studentId && settings.password) {
@@ -506,6 +537,7 @@ import { findSliderOffset, dragSlider } from "./slider-captcha.js";
       return;
     }
 
+    if (_manualEdit || _submitted || !settings.studentId || !settings.password) return;
     if (settings.autoFill && settings.autoCaptcha) {
       addStatus("NJU Helper: 已填充账号，识别验证码中…", "info");
     } else if (settings.autoFill) {
@@ -543,8 +575,42 @@ import { findSliderOffset, dragSlider } from "./slider-captcha.js";
     }, 100);
   }
 
+  function invalidatePendingActions() {
+    _settingsRevision += 1;
+    _sliderRequestId += 1;
+    _captchaRequestId += 1;
+    _sliderRefreshPending = false;
+    _loginPrimed = false;
+  }
+
   function init() {
+    document.addEventListener("input", function (event) {
+      if (!event.isTrusted || !event.target.matches(selectors.username.concat(selectors.password, selectors.captchaInput).join(","))) return;
+      _manualEdit = true;
+      invalidatePendingActions();
+    }, true);
+    document.addEventListener("submit", function () {
+      _submitted = true;
+    }, true);
     chrome.storage.local.get(DEFAULT_SETTINGS, function (settings) {
+      if (chrome.runtime.lastError) {
+        addStatus("NJU Helper: 读取设置失败，请手动登录", "warning");
+        return;
+      }
+      chrome.storage.onChanged.addListener(function (changes, area) {
+        if (area !== "local") return;
+        var keys = Object.keys(DEFAULT_SETTINGS).filter(function (key) {
+          return Object.hasOwn(changes, key);
+        });
+        if (!keys.length) return;
+        invalidatePendingActions();
+        keys.forEach(function (key) {
+          settings[key] = changes[key].newValue ?? DEFAULT_SETTINGS[key];
+        });
+        _captchaInFlightSource = "";
+        _lastCaptchaUrl = "";
+        scheduleRun(settings);
+      });
       run(settings);
 
       var observer = new MutationObserver(function (records) {
