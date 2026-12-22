@@ -1,4 +1,4 @@
-# NJU Auto Login Helper
+# NJU Helper
 
 当前版本：`v0.3.5`
 

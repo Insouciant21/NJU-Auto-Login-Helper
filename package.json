@@ -1,5 +1,5 @@
 {
-  "name": "NJUAutoLogin Plugin",
+  "name": "nju-helper",
   "version": "0.3.5",
   "description": "NJU unified-auth login helper — Chrome extension with captcha OCR",
   "private": true,

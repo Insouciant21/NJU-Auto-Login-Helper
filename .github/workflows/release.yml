@@ -32,7 +32,7 @@ jobs:
       - name: Assemble release package
         id: pkg
         run: |
-          PKG="nju-auto-login-helper-v${{ steps.version.outputs.VERSION }}"
+          PKG="nju-helper-v${{ steps.version.outputs.VERSION }}"
           mkdir -p "release/$PKG"
           cp manifest.json "release/$PKG/"
           cp popup.html "release/$PKG/"

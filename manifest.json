@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "NJU Auto Login Helper",
+  "name": "NJU Helper",
   "description": "A local helper for NJU unified authentication login form autofill with captcha recognition.",
   "version": "0.3.5",
   "permissions": [
@@ -37,7 +37,7 @@
     }
   ],
   "action": {
-    "default_title": "NJU Auto Login Helper",
+    "default_title": "NJU Helper",
     "default_popup": "popup.html"
   }
 }
