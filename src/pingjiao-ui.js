@@ -2,7 +2,6 @@ import { CHOICE_LABELS, isEvaluationListPage } from "./pingjiao-core.js";
 import { MAX_COMMENT_LENGTH, PingjiaoRunner } from "./pingjiao-runner.js";
 
 export const PINGJIAO_DEFAULT_SETTINGS = Object.freeze({
-  pingjiaoAutoStart: false,
   pingjiaoChoice: "很好",
   pingjiaoComment: ""
 });
@@ -13,7 +12,6 @@ export function normalizePingjiaoSettings(raw) {
     ? raw.pingjiaoComment.slice(0, MAX_COMMENT_LENGTH)
     : "";
   return {
-    pingjiaoAutoStart: Boolean(raw && raw.pingjiaoAutoStart),
     pingjiaoChoice: choice,
     pingjiaoComment: comment
   };
@@ -100,12 +98,6 @@ export function mountPingjiaoUI(options = {}) {
   commentInput.placeholder = "可选，最多 " + MAX_COMMENT_LENGTH + " 字";
   commentLabel.appendChild(commentInput);
 
-  const autoLabel = make("label");
-  const autoCheckbox = make("input");
-  autoCheckbox.type = "checkbox";
-  autoLabel.appendChild(autoCheckbox);
-  autoLabel.appendChild(doc.createTextNode(" 进入待我评教列表后自动开始"));
-
   const progressTitle = make("div", "detail");
   progressTitle.setAttribute("aria-live", "polite");
   const meter = make("progress");
@@ -120,18 +112,16 @@ export function mountPingjiaoUI(options = {}) {
   const stopBtn = make("button", "danger", "停止");
   stopBtn.type = "button";
   stopBtn.hidden = true;
-  const openListBtn = make("button", "", "打开评教列表");
-  openListBtn.type = "button";
   const closeBtn = make("button", "", "收起");
   closeBtn.type = "button";
-  actions.append(startBtn, stopBtn, openListBtn, closeBtn);
+  actions.append(startBtn, stopBtn, closeBtn);
 
-  panel.append(choiceLabel, commentLabel, autoLabel, meter, progressTitle, detail, actions);
+  panel.append(choiceLabel, commentLabel, meter, progressTitle, detail, actions);
   root.append(launcher, panel);
 
   let settings = { ...PINGJIAO_DEFAULT_SETTINGS };
+  let userCollapsed = false;
   let runner = null;
-  let autoStartedThisLoad = false;
   const completedKeys = new Set();
   const unverifiedJobs = new Map();
 
@@ -147,7 +137,6 @@ export function mountPingjiaoUI(options = {}) {
     if (CHOICE_LABELS.includes(picked)) persistSettings({ pingjiaoChoice: picked });
   });
   commentInput.addEventListener("change", () => persistSettings({ pingjiaoComment: commentInput.value }));
-  autoCheckbox.addEventListener("change", () => persistSettings({ pingjiaoAutoStart: autoCheckbox.checked }));
 
   function selectedChoice() {
     const value = choiceSelect.value;
@@ -164,6 +153,7 @@ export function mountPingjiaoUI(options = {}) {
 
   function showPanel() {
     if (!isEvaluationListPage(win.location)) return;
+    userCollapsed = false;
     panel.hidden = false;
     launcher.hidden = true;
   }
@@ -178,7 +168,6 @@ export function mountPingjiaoUI(options = {}) {
       }
     }
     commentInput.value = settings.pingjiaoComment;
-    autoCheckbox.checked = settings.pingjiaoAutoStart;
   }
 
   async function start() {
@@ -190,14 +179,12 @@ export function mountPingjiaoUI(options = {}) {
     showPanel();
     persistSettings({
       pingjiaoChoice: selectedChoice(),
-      pingjiaoComment: commentInput.value,
-      pingjiaoAutoStart: autoCheckbox.checked
+      pingjiaoComment: commentInput.value
     });
     startBtn.disabled = true;
     stopBtn.hidden = false;
     stopBtn.disabled = false;
     closeBtn.disabled = true;
-    openListBtn.hidden = true;
     meter.hidden = false;
     meter.max = 1;
     meter.value = 0;
@@ -234,7 +221,6 @@ export function mountPingjiaoUI(options = {}) {
       stopBtn.hidden = true;
       stopBtn.disabled = false;
       closeBtn.disabled = false;
-      openListBtn.hidden = false;
       refreshVisibility();
     }
   }
@@ -248,19 +234,15 @@ export function mountPingjiaoUI(options = {}) {
   });
   closeBtn.addEventListener("click", () => {
     if (runner && runner.busy) return;
+    userCollapsed = true;
     panel.hidden = true;
     refreshVisibility();
   });
-  openListBtn.addEventListener("click", () => {
-    win.open("https://ehallapp.nju.edu.cn/jwapp/sys/wspjyyapp/*default/index.do#/xspj", "_blank", "noopener");
-  });
+
 
   win.addEventListener("hashchange", () => {
     refreshVisibility();
-    if (isEvaluationListPage(win.location) && settings.pingjiaoAutoStart && !autoStartedThisLoad) {
-      autoStartedThisLoad = true;
-      start();
-    }
+    if (isEvaluationListPage(win.location) && !userCollapsed) showPanel();
   });
 
   if (win.chrome && win.chrome.storage && win.chrome.storage.onChanged && typeof win.chrome.storage.onChanged.addListener === "function") {
@@ -283,14 +265,12 @@ export function mountPingjiaoUI(options = {}) {
       if (win.chrome && win.chrome.runtime && win.chrome.runtime.lastError) return;
       applySettings(stored);
       refreshVisibility();
-      if (isEvaluationListPage(win.location) && settings.pingjiaoAutoStart && !autoStartedThisLoad) {
-        autoStartedThisLoad = true;
-        start();
-      }
+      if (isEvaluationListPage(win.location)) showPanel();
     });
   } else {
     applySettings(settings);
     refreshVisibility();
+    if (isEvaluationListPage(win.location)) showPanel();
   }
 
   return { start, showPanel, host };
