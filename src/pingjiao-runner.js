@@ -28,10 +28,11 @@ const POPUP_SELECTOR = [
   ".bh-dialog-content", ".bh-dialog-body"
 ].join(",");
 
-const DIALOG_NEGATIVE_RE = /超时|重试|重新提交|重新评教|再试|再提交|失败|错误|异常|无法确认|未确认是否|是否成功|未成功|尚未提交|未提交/;
+const DIALOG_NEGATIVE_RE = /超时|重试|重新提交|再次提交|重新评教|再试|再提交|失败|错误|异常|无法确认|无法确定|未成功|尚未提交|未提交|是否.{0,12}(?:成功|再|重新|结果|继续提交吗)/;
 const DIALOG_DONE_RE = /(?:提交|评教|评价|操作)(?:已)?成功|问卷已(?:成功)?提交|已完成评教|感谢您的评[教价]|感谢参与评教/;
-const DIALOG_CONFIRM_RE = /(?:是否|确定|确认)(?:要|继续|立即|直接|现在)?(?:确认)?提交|提交后.{0,12}(?:不可|无法|不能|不允许)(?:再)?(?:修改|更改|撤销|编辑)/;
-const DIALOG_BUTTON_RE = /^(确认提交|确定提交|提交|确定|确认|是|好的|我知道了|知道了|好|返回列表)$/;
+const DIALOG_CONFIRM_RE = /提交后(?:将)?(?:无法|不可|不能|不允许)[^，。]{0,10}(?:修改|更改|撤销|编辑)|(?:^|[，。])(?:确认提交|确定提交|确定要提交)$|是否(?:确认|确定|继续|立即)?提交[?？]?$/;
+const DIALOG_CONFIRM_BUTTON_RE = /^(确认提交|确定提交|提交|确定|确认|是)$/;
+const DIALOG_DONE_BUTTON_RE = /^(确认提交|确定提交|提交|确定|确认|是|好的|我知道了|知道了|好|关闭|返回列表)$/;
 const TEXT_INPUT_SELECTOR = 'textarea, input:not([type="button"]):not([type="hidden"]):not([type="submit"]), select';
 
 export const MAX_COMMENT_LENGTH = 300;
@@ -67,12 +68,12 @@ export function classifySubmitDialog(doc, isVisible) {
   if (hasTextInputs(el)) return null;
   const text = dialogBodyText(el);
   if (DIALOG_NEGATIVE_RE.test(text)) return null;
-  const done = DIALOG_DONE_RE.test(text);
-  const confirm = !done && DIALOG_CONFIRM_RE.test(text);
+  const done = !DIALOG_NEGATIVE_RE.test(text) && !/[?？吗]/.test(text) && DIALOG_DONE_RE.test(text);
+  const confirm = !done && !DIALOG_NEGATIVE_RE.test(text) && DIALOG_CONFIRM_RE.test(text);
   if (!done && !confirm) return null;
   const controls = Array.from(el.querySelectorAll('a, button, [role="button"], .bh-btn, .bh-dialog-btn, input[type="button"]'))
     .filter(isVisible)
-    .filter(btn => DIALOG_BUTTON_RE.test(compact(textOf(btn) || btn.value || "")) && !isControlDisabled(btn));
+    .filter(btn => (done ? DIALOG_DONE_BUTTON_RE : DIALOG_CONFIRM_BUTTON_RE).test(compact(textOf(btn) || btn.value || "")) && !isControlDisabled(btn));
   if (controls.length !== 1) return null;
   return { done, button: controls[0], dialog: el };
 }
@@ -384,7 +385,7 @@ export class PingjiaoRunner {
             return false;
           }
         }
-        if (popups.length === 1 && (confirmed || accepted || this.isVisible(form))) {
+        if (popups.length === 1) {
           const modal = classifySubmitDialog(this.doc, this.isVisible);
           if (modal) {
             if (modal.done && !accepted) {

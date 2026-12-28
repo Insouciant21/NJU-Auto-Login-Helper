@@ -369,7 +369,7 @@ test("rejects overly long comments and invalid choice labels before running", ()
 });
 
 test("rejects retry/ambiguous dialogs even with allowed confirm button text", async () => {
-  for (const text of ["提交超时，是否重新提交？", "无法确认是否提交成功，是否再试一次？", "提交失败，请重试"]) {
+  for (const text of ["提交超时，是否重新提交？", "无法确认是否提交成功，是否再试一次？", "无法确定是否提交成功，是否再次提交？", "是否提交成功？", "提交失败，请重试"]) {
     const sim = createSimulatedPage();
     let injected = false, clicks = 0;
     const { runner } = createRunner(sim, {
@@ -464,4 +464,35 @@ test("normalizes whitespace-only configured comment to empty", async () => {
   assert.equal(runner.comment, "");
   const result = await runner.run();
   assert.equal(result.status, "done");
+});
+
+test("accepts explicit success dialog shown AFTER form has already closed", async () => {
+  const sim = createSimulatedPage();
+  const events = [];
+  const { runner } = createRunner(sim, { onProgress: e => events.push(e) });
+  let closeOnNextTick = false;
+  const origPress = runner.press.bind(runner);
+  runner.press = el => {
+    if (el.tagName === "BUTTON" && el.textContent === "提交") closeOnNextTick = true;
+    return origPress(el);
+  };
+  const origSleep = sim.sleep;
+  runner.sleep = async ms => {
+    if (closeOnNextTick && ms === 140) {
+      closeOnNextTick = false;
+      // Close form without opening standard sim dialogs, then emit delayed explicit success dialog
+      sim.closeQuestionnaire();
+      sim.document.getElementById("dialogs").replaceChildren();
+      sim.doneSet.add("JXB-DELAYED");
+      sim.state.finalTotal = Math.max(0, sim.state.finalTotal - 1);
+      const box = sim.addDialog("提交成功", ["关闭"]);
+      box.querySelector("button").click = () => sim.document.getElementById("dialogs").replaceChildren();
+    }
+    return origSleep(ms);
+  };
+  // Force all 3 jobs to submit in the same way by intercepting fillJob/openJob submit button via press
+  const result = await runner.run();
+  assert.equal(result.status, "done", JSON.stringify(result));
+  assert.equal(result.done, 3);
+  assert.equal(runner.unverified.size, 0);
 });
