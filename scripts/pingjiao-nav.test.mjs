@@ -123,3 +123,55 @@ test("caps menu click attempts to avoid infinite clicking loops", () => {
   env.advance(30000);
   assert.ok(clicks <= 2, "menu item is clicked at most twice per navigation session, got " + clicks);
 });
+
+test("skips disabled menu wrapper labels and falls back to enabled sibling", () => {
+  const env = makeEnv(`
+    <nav>
+      <ul>
+        <li id="m1" role="menuitem" aria-disabled="true" class="bh-disabled"><span id="s1">待我评教</span></li>
+        <li id="m2" role="menuitem"><span id="s2">待我评教</span></li>
+      </ul>
+    </nav>
+  `, "/home");
+  assert.equal(findPendingEvaluationMenuItem(env.document, isVisible).id, "s2");
+
+  env.document.getElementById("m2").remove();
+  assert.equal(findPendingEvaluationMenuItem(env.document, isVisible), null);
+  let clicks = 0;
+  env.document.getElementById("s1").click = () => { clicks += 1; };
+  const nav = createPendingListNavigator({
+    doc: env.document, win: env.window, locationLike: () => env.location,
+    isVisible, setTimeoutFn: env.setTimeoutFn, clearTimeoutFn: env.clearTimeoutFn
+  });
+  nav.start();
+  env.advance(2000);
+  assert.equal(clicks, 0, "never clicks label inside disabled menu wrapper");
+});
+
+test("stops immediately when visible questionnaire form coexists with clickable menu on non-list route", () => {
+  const env = makeEnv(`
+    <nav><a id="menu">待我评教</a></nav>
+    <section class="txwj"><div>正在填写问卷</div></section>
+  `, "/xspj/detail");
+  let clicks = 0;
+  env.document.getElementById("menu").click = () => { clicks += 1; };
+  const nav = createPendingListNavigator({
+    doc: env.document, win: env.window, locationLike: () => env.location,
+    isVisible, setTimeoutFn: env.setTimeoutFn, clearTimeoutFn: env.clearTimeoutFn, checkIntervalMs: 500
+  });
+  nav.start();
+  env.advance(10000);
+  assert.equal(clicks, 0, "must never click menu while a questionnaire is open");
+  assert.equal(env.location.hash, "#/xspj/detail");
+});
+
+test("stops cleanly on non-list hash pages when no menu is rendered", () => {
+  const env = makeEnv("<div>历史记录页面</div>", "/lsjl");
+  const nav = createPendingListNavigator({
+    doc: env.document, win: env.window, locationLike: () => env.location,
+    isVisible, setTimeoutFn: env.setTimeoutFn, clearTimeoutFn: env.clearTimeoutFn, checkIntervalMs: 500
+  });
+  nav.start();
+  env.advance(10000);
+  assert.equal(env.location.hash, "#/lsjl");
+});

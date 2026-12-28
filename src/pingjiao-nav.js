@@ -22,9 +22,16 @@ export function isWithinQuestionnaire(el) {
   return Boolean(el && el.closest("section.txwj, .bh-paper-pile-body, .pj-card, .ckdwpj"));
 }
 
+export function isMenuItemDisabled(el) {
+  const control = el && typeof el.closest === "function"
+    ? el.closest('li, a, button, [role="menuitem"], [role="tab"], .menu-item, .nav-item') || el
+    : el;
+  return isControlDisabled(el) || isControlDisabled(control);
+}
+
 export function findPendingEvaluationMenuItem(doc, isVisible = el => defaultIsVisible(el, doc.defaultView)) {
   const candidates = Array.from(doc.querySelectorAll(MENU_SELECTOR)).filter(el => {
-    if (!isVisible(el) || isControlDisabled(el)) return false;
+    if (!isVisible(el) || isMenuItemDisabled(el)) return false;
     if (isWithinQuestionnaire(el)) return false;
     return compact(textOf(el)) === "待我评教";
   });

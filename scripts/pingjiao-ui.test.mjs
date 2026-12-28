@@ -160,6 +160,22 @@ test("never auto-starts on load or hashchange and shows no open-pingjiao buttons
   assert.equal(runCount, 1);
 });
 
+test("stops pending navigation once hashchange reaches list page", async () => {
+  const { window, document, storage } = makeDomEnv({}, {
+    origin: "https://ehallapp.nju.edu.cn", pathname: "/jwapp/sys/wspjyyapp/*default/index.do", hash: ""
+  });
+  let stops = 0;
+  const navigator = { start() {}, stop() { stops += 1; } };
+  mountPingjiaoUI({ navigator, doc: document, win: window, storage });
+  assert.equal(stops, 0);
+  window.location.hash = "#/xspj";
+  window.dispatchEvent(new window.Event("hashchange"));
+  assert.equal(stops, 1, "hashchange into #/xspj must cancel pending navigator timer");
+  window.location.hash = "#/lsjl";
+  window.dispatchEvent(new window.Event("hashchange"));
+  assert.equal(stops, 1, "leaving list later must not re-trigger or duplicate stop");
+});
+
 test("popup and options have no open-pingjiao or auto-start controls and options.js still works", () => {
   const popup = requireFs("popup.html");
   const options = requireFs("options.html");

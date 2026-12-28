@@ -241,9 +241,14 @@ export function mountPingjiaoUI(options = {}) {
   });
 
 
+  const navigator = options.navigator || createPendingListNavigator({ doc, win });
+
   win.addEventListener("hashchange", () => {
     refreshVisibility();
-    if (isEvaluationListPage(win.location) && !userCollapsed) showPanel();
+    if (isEvaluationListPage(win.location)) {
+      navigator.stop();
+      if (!userCollapsed) showPanel();
+    }
   });
 
   if (win.chrome && win.chrome.storage && win.chrome.storage.onChanged && typeof win.chrome.storage.onChanged.addListener === "function") {
@@ -261,7 +266,6 @@ export function mountPingjiaoUI(options = {}) {
     });
   }
 
-  const navigator = options.navigator || createPendingListNavigator({ doc, win });
   navigator.start();
 
   if (storage && typeof storage.get === "function") {
