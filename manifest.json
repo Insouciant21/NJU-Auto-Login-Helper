@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
   "name": "NJU Helper",
-  "description": "A local helper for NJU unified authentication login form autofill with captcha recognition.",
+  "description": "NJU unified-auth login helper with captcha OCR and course evaluation helper.",
   "version": "0.3.5",
   "permissions": [
     "storage"
   ],
   "host_permissions": [
-    "https://authserver.nju.edu.cn/authserver/login*"
+    "https://authserver.nju.edu.cn/authserver/login*",
+    "https://ehallapp.nju.edu.cn/jwapp/sys/wspjyyapp/*"
   ],
   "options_page": "options.html",
   "content_scripts": [
@@ -20,6 +21,15 @@
       ],
       "css": [
         "styles.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://ehallapp.nju.edu.cn/jwapp/sys/wspjyyapp/*"
+      ],
+      "js": [
+        "dist/pingjiao.bundle.js"
       ],
       "run_at": "document_idle"
     }

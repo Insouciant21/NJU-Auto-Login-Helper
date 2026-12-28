@@ -9,6 +9,7 @@ const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
 const requiredFiles = [
   "dist/content.bundle.js",
   "dist/options.bundle.js",
+  "dist/pingjiao.bundle.js",
   "dist/ddddocr/common_old.onnx",
   "dist/ddddocr/common_old.json",
   "dist/ort-wasm-simd-threaded.jsep.wasm",

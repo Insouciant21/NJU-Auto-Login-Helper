@@ -193,3 +193,16 @@
   min-height: 34px;
   padding: 4px 8px;
 }
+
+.nju-divider {
+  border: 0;
+  border-top: 1px solid #e2e8f0;
+  margin: 4px 0;
+}
+
+.nju-hint {
+  margin: -8px 0 0;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.5;
+}

@@ -6,7 +6,8 @@
     password: "",
     autoFill: true,
     autoCaptcha: true,
-    autoLogin: true
+    autoLogin: true,
+    pingjiaoAutoStart: false
   };
 
   var form = document.querySelector("#settings-form");
@@ -16,7 +17,8 @@
     password: document.querySelector("#password"),
     autoFill: document.querySelector("#auto-fill"),
     autoCaptcha: document.querySelector("#auto-captcha"),
-    autoLogin: document.querySelector("#auto-login")
+    autoLogin: document.querySelector("#auto-login"),
+    pingjiaoAutoStart: document.querySelector("#pingjiao-auto-start")
   };
 
   function setStatus(text) {
@@ -32,7 +34,8 @@
       password: fields.password.value,
       autoFill: fields.autoFill.checked,
       autoCaptcha: fields.autoCaptcha.checked,
-      autoLogin: fields.autoLogin.checked
+      autoLogin: fields.autoLogin.checked,
+      pingjiaoAutoStart: fields.pingjiaoAutoStart.checked
     };
   }
 
@@ -42,6 +45,7 @@
     fields.autoFill.checked = Boolean(settings.autoFill);
     fields.autoCaptcha.checked = Boolean(settings.autoCaptcha);
     fields.autoLogin.checked = settings.autoLogin !== false;
+    fields.pingjiaoAutoStart.checked = Boolean(settings.pingjiaoAutoStart);
   }
 
   chrome.storage.local.get(DEFAULT_SETTINGS, function (settings) {
@@ -61,5 +65,9 @@
 
   document.querySelector("#open-login").addEventListener("click", function () {
     chrome.tabs.create({ url: "https://authserver.nju.edu.cn/authserver/login" });
+  });
+
+  document.querySelector("#open-pingjiao").addEventListener("click", function () {
+    chrome.tabs.create({ url: "https://ehallapp.nju.edu.cn/jwapp/sys/wspjyyapp/*default/index.do#/xspj" });
   });
 })();
