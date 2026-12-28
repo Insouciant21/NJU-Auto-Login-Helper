@@ -142,6 +142,7 @@ test("never auto-starts on load or hashchange and shows no open-pingjiao buttons
 
   const buttons = Array.from(ui.host._shadow.querySelectorAll("button")).map(b => b.textContent);
   assert.ok(!buttons.some(text => /打开.*评教/.test(text)), "panel must not offer opening evaluation pages");
+  assert.match(ui.host._shadow.querySelector("p").textContent, /已有评语或选了其他评分会中止/);
   // Panel starts visible on list page with explicit 开始评教 button
   const startBtn = Array.from(ui.host._shadow.querySelectorAll("button")).find(b => b.textContent === "开始评教");
   assert.ok(startBtn);
@@ -316,4 +317,75 @@ test("integration: real enterPendingList runs inside mountPingjiaoUI after 开�
   await ui.start();
   assert.equal(menuClicks, 1);
   assert.equal(runHash, "#/xspj");
+});
+
+test("snapshots choice and comment at click time and disables editing during navigation (P1 regression)", async () => {
+  const { window, document, storage } = makeDomEnv({}, {
+    origin: "https://ehallapp.nju.edu.cn", pathname: "/jwapp/sys/wspjyyapp/*default/index.do", hash: "#/sy"
+  });
+  const runnerCalls = [];
+  const runnerFactory = opts => ({
+    completed: new Set(), unverified: new Map(), busy: false,
+    requestStop() {},
+    async run() { runnerCalls.push({ choice: opts.choice, comment: opts.comment }); return { status: "done" }; }
+  });
+  let resolveNav;
+  const enterList = () => new Promise(r => { resolveNav = r; });
+  const ui = mountPingjiaoUI({
+    enterList,
+    doc: document, win: window, storage, runnerFactory
+  });
+  const shadow = ui.host._shadow;
+  const select = shadow.querySelector("select");
+  const textarea = shadow.querySelector("textarea");
+  Object.defineProperty(select, "value", {
+    get() { const opt = Array.from(select.querySelectorAll("option")).find(o => o.selected); return opt ? opt.value : ""; },
+    set(v) { for (const opt of select.querySelectorAll("option")) opt.selected = opt.value === v; },
+    configurable: true
+  });
+  select.value = "很好";
+  textarea.value = "初始评语";
+
+  const startBtn = Array.from(shadow.querySelectorAll("button")).find(b => b.textContent === "开始评教");
+  startBtn.click();
+  assert.equal(select.disabled, true, "select disabled during navigation");
+  assert.equal(textarea.disabled, true, "comment disabled during navigation");
+
+  // Simulate user typing during navigation before focus leaves the textarea
+  textarea.value = "正在输入，尚未写完";
+  select.value = "较差";
+  window.location.hash = "#/xspj";
+  resolveNav(true);
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.deepEqual(runnerCalls, [{ choice: "很好", comment: "初始评语" }]);
+  assert.equal(select.disabled, false);
+  assert.equal(textarea.disabled, false);
+});
+
+test("refuses to start runner when an open form appears together with the list route after navigation", async () => {
+  const { window, document, storage } = makeDomEnv({}, {
+    origin: "https://ehallapp.nju.edu.cn", pathname: "/jwapp/sys/wspjyyapp/*default/index.do", hash: "#/sy"
+  });
+  let runCount = 0;
+  const runnerFactory = () => ({
+    completed: new Set(), unverified: new Map(), busy: false,
+    requestStop() {},
+    async run() { runCount += 1; return { status: "done" }; }
+  });
+  const enterList = async () => {
+    window.location.hash = "#/xspj";
+    const form = document.createElement("section");
+    form.className = "txwj";
+    document.body.appendChild(form);
+    return true;
+  };
+  const ui = mountPingjiaoUI({
+    isVisible: () => true,
+    enterList,
+    doc: document, win: window, storage, runnerFactory
+  });
+  await ui.start();
+  assert.equal(runCount, 0);
+  assert.match(ui.host._shadow.querySelectorAll(".detail")[1].textContent, /未关闭的问卷/);
 });

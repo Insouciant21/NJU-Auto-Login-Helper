@@ -82,7 +82,7 @@ export function mountPingjiaoUI(options = {}) {
   const panel = make("div", "panel");
   panel.hidden = true;
   panel.appendChild(make("h2", "", "NJU 自动评教"));
-  panel.appendChild(make("p", "", "点击「开始评教」会自动进入「待我评教」并开始提交。提交后无法撤回；非标准问卷或已有答案的问卷会跳过。"));
+  panel.appendChild(make("p", "", "点击「开始评教」会自动进入「待我评教」并提交，提交后无法撤回。已选相同评分会补全提交；已有评语或选了其他评分会中止。"));
 
   const choiceLabel = make("label", "", "默认评分");
   const choiceSelect = make("select");
@@ -181,18 +181,25 @@ export function mountPingjiaoUI(options = {}) {
       return;
     }
     showPanel();
-    persistSettings({
-      pingjiaoChoice: selectedChoice(),
-      pingjiaoComment: commentInput.value
-    });
     const isVisible = options.isVisible || (el => defaultIsVisible(el, win));
-    const hasVisibleForm = Array.from(doc.querySelectorAll("section.txwj")).some(isVisible);
-    if (hasVisibleForm) {
+    const findOpenFormMessage = () => Array.from(doc.querySelectorAll("section.txwj")).some(isVisible)
+      ? "检测到当前有未关闭的问卷，请先手动关闭问卷回到「待我评教」列表后再点击「开始评教」。"
+      : null;
+    const openFormMessage = findOpenFormMessage();
+    if (openFormMessage) {
       progressTitle.textContent = "无法开始评教";
-      detail.textContent = "检测到当前有未关闭的问卷，请先手动关闭问卷回到「待我评教」列表后再点击「开始评教」。";
+      detail.textContent = openFormMessage;
       return;
     }
+    const runChoice = selectedChoice();
+    const runComment = commentInput.value;
+    persistSettings({
+      pingjiaoChoice: runChoice,
+      pingjiaoComment: runComment
+    });
     startBtn.disabled = true;
+    choiceSelect.disabled = true;
+    commentInput.disabled = true;
     stopBtn.hidden = false;
     stopBtn.disabled = false;
     closeBtn.disabled = true;
@@ -224,10 +231,15 @@ export function mountPingjiaoUI(options = {}) {
         detail.textContent = "已取消进入列表，未提交任何问卷。";
         return;
       }
+      if (!isEvaluationListPage(win.location)) {
+        throw new Error(navStopRequested ? "已手动停止。" : "未进入「待我评教」列表，已停止。");
+      }
+      const postNavFormMessage = findOpenFormMessage();
+      if (postNavFormMessage) throw new Error(postNavFormMessage);
 
       runner = runnerFactory({
         doc, win, locationLike: () => win.location,
-        choice: selectedChoice(), comment: commentInput.value,
+        choice: runChoice, comment: runComment,
         onProgress: event => {
           progressTitle.textContent = event.title || "";
           detail.textContent = event.detail || "";
@@ -258,6 +270,8 @@ export function mountPingjiaoUI(options = {}) {
       starting = false;
       activeStop = null;
       startBtn.disabled = false;
+      choiceSelect.disabled = false;
+      commentInput.disabled = false;
       stopBtn.hidden = true;
       stopBtn.disabled = false;
       closeBtn.disabled = false;

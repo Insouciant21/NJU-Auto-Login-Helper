@@ -133,3 +133,67 @@ test("enterPendingList supports manual stop and timeout without navigating non-e
     shouldStop: () => true, timeoutMs: 1000
   }), /已手动停止/);
 });
+
+test("enterPendingList rejects when list route and open questionnaire appear together", async () => {
+  const env = makeEnv('<nav><a id="menu">待我评教</a></nav>', "/sy");
+  let clicks = 0;
+  env.document.getElementById("menu").click = () => {
+    clicks += 1;
+    env.location.hash = "#/xspj";
+    const form = env.document.createElement("section");
+    form.className = "txwj";
+    env.document.body.appendChild(form);
+  };
+  let nowValue = 0;
+  await assert.rejects(() => enterPendingList({
+    doc: env.document, win: env.window, locationLike: () => env.location, isVisible,
+    now: () => nowValue, sleep: async ms => { nowValue += ms; }, timeoutMs: 5000
+  }), /已打开的问卷/);
+  assert.equal(clicks, 1);
+});
+
+test("enterPendingList does not write #/xspj fallback when menu exists but is disabled", async () => {
+  const env = makeEnv('<nav><li role="menuitem" aria-disabled="true"><span>待我评教</span></li></nav>', "");
+  let nowValue = 0;
+  await assert.rejects(() => enterPendingList({
+    doc: env.document, win: env.window, locationLike: () => env.location, isVisible,
+    now: () => nowValue, sleep: async ms => { nowValue += ms; }, timeoutMs: 1000
+  }), /未能自动进入/);
+  assert.equal(env.location.hash, "", "must not bypass disabled menu via hash fallback");
+});
+
+test("enterPendingList clicks menu at most once per navigation even if DOM re-renders before route changes", async () => {
+  const env = makeEnv('<nav id="nav"><a id="menu">待我评教</a></nav>', "/sy");
+  let clicks = 0;
+  const attachClick = node => {
+    node.click = () => {
+      clicks += 1;
+      env.document.getElementById("nav").innerHTML = '<a id="menu">待我评教</a>';
+      attachClick(env.document.getElementById("menu"));
+    };
+  };
+  attachClick(env.document.getElementById("menu"));
+  let nowValue = 0;
+  await assert.rejects(() => enterPendingList({
+    doc: env.document, win: env.window, locationLike: () => env.location, isVisible,
+    now: () => nowValue, sleep: async ms => { nowValue += ms; }, timeoutMs: 1000
+  }), /未能自动进入/);
+  assert.equal(clicks, 1, "menu must be clicked only once during a single start navigation");
+});
+
+test("enterPendingList checks route one final time before reporting timeout", async () => {
+  const env = makeEnv('<nav><a id="menu">待我评教</a></nav>', "/sy");
+  env.document.getElementById("menu").click = () => {};
+  let nowValue = 0;
+  const ok = await enterPendingList({
+    doc: env.document, win: env.window, locationLike: () => env.location, isVisible,
+    now: () => nowValue,
+    sleep: async ms => {
+      nowValue += ms;
+      if (nowValue >= 1000 && env.location.hash !== "#/xspj") env.location.hash = "#/xspj";
+    },
+    timeoutMs: 1000
+  });
+  assert.equal(ok, true);
+  assert.equal(env.location.hash, "#/xspj");
+});

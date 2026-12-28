@@ -1,5 +1,4 @@
 import {
-  EVALUATION_LIST_HASH,
   EVALUATION_ORIGIN,
   EVALUATION_PATH_PREFIX,
   compact,
@@ -29,15 +28,16 @@ export function isMenuItemDisabled(el) {
   return isControlDisabled(el) || isControlDisabled(control);
 }
 
-export function findPendingEvaluationMenuItem(doc, isVisible = el => defaultIsVisible(el, doc.defaultView)) {
+function findRawMenuLabels(doc, isVisible) {
   const candidates = Array.from(doc.querySelectorAll(MENU_SELECTOR)).filter(el => {
-    if (!isVisible(el) || isMenuItemDisabled(el)) return false;
-    if (isWithinQuestionnaire(el)) return false;
+    if (!isVisible(el) || isWithinQuestionnaire(el)) return false;
     return compact(textOf(el)) === "待我评教";
   });
-  // Keep only innermost matches (leaf label + clickable wrapper can both have the exact text).
-  const leaves = candidates.filter(el => !candidates.some(other => other !== el && el.contains(other)));
-  // If multiple distinct top-level menu items both say 待我评教, prefer visible ones; still only click one.
+  return candidates.filter(el => !candidates.some(other => other !== el && el.contains(other)));
+}
+
+export function findPendingEvaluationMenuItem(doc, isVisible = el => defaultIsVisible(el, doc.defaultView)) {
+  const leaves = findRawMenuLabels(doc, isVisible).filter(el => !isMenuItemDisabled(el));
   return leaves.length > 0 ? leaves[0] : null;
 }
 
@@ -59,34 +59,38 @@ export async function enterPendingList(options = {}) {
   const onStatus = options.onStatus || (() => {});
   const timeoutMs = options.timeoutMs ?? 10000;
 
-  if (isEvaluationListPage(locationLike())) return true;
   if (!isEvaluationAppPage(locationLike())) {
     throw new Error("请在「网上评教」应用页面中使用评教助手。");
   }
 
   const deadline = now() + timeoutMs;
-  const clicked = new WeakSet();
+  let menuClickSent = false;
   let hashFallbackDone = false;
   onStatus("正在进入「待我评教」列表…");
 
-  while (now() < deadline) {
+  while (true) {
     if (shouldStop()) throw new Error("已手动停止。");
     const loc = locationLike();
     if (!isEvaluationAppPage(loc)) throw new Error("页面已离开「网上评教」应用，已停止。");
-    if (isEvaluationListPage(loc)) return true;
 
     const openForms = Array.from(doc.querySelectorAll("section.txwj")).filter(isVisible);
     if (openForms.length > 0) {
-      throw new Error("检测到已打开的问卷，请先关闭问卷并回到列表后再点击「开始评教」。");
+      throw new Error("检测到已打开的问卷，请先手动关闭问卷回到「待我评教」列表后再点击「开始评教」。");
     }
+    if (isEvaluationListPage(loc)) return true;
+    if (now() >= deadline) break;
 
-    const item = findPendingEvaluationMenuItem(doc, isVisible);
-    if (item && !clicked.has(item)) {
-      clicked.add(item);
-      item.click();
-    } else if (!item && !hashFallbackDone && (!loc.hash || loc.hash === "#" || loc.hash === "#/")) {
-      hashFallbackDone = true;
-      if (win.location) win.location.hash = "#/xspj";
+    if (!menuClickSent) {
+      const item = findPendingEvaluationMenuItem(doc, isVisible);
+      if (item) {
+        menuClickSent = true;
+        item.click();
+      } else if (!hashFallbackDone &&
+        findRawMenuLabels(doc, isVisible).length === 0 &&
+        (!loc.hash || loc.hash === "#" || loc.hash === "#/")) {
+        hashFallbackDone = true;
+        if (win.location) win.location.hash = "#/xspj";
+      }
     }
     await sleep(200);
   }
