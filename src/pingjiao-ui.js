@@ -132,6 +132,8 @@ export function mountPingjiaoUI(options = {}) {
   let settings = { ...PINGJIAO_DEFAULT_SETTINGS };
   let runner = null;
   let autoStartedThisLoad = false;
+  const completedKeys = new Set();
+  const unverifiedJobs = new Map();
 
   function persistSettings(patch) {
     settings = { ...settings, ...patch };
@@ -140,11 +142,16 @@ export function mountPingjiaoUI(options = {}) {
     }
   }
 
-  choiceSelect.addEventListener("change", () => persistSettings({ pingjiaoChoice: selectedChoice() }));
+  choiceSelect.addEventListener("change", () => {
+    const picked = choiceSelect.value;
+    if (CHOICE_LABELS.includes(picked)) persistSettings({ pingjiaoChoice: picked });
+  });
   commentInput.addEventListener("change", () => persistSettings({ pingjiaoComment: commentInput.value }));
   autoCheckbox.addEventListener("change", () => persistSettings({ pingjiaoAutoStart: autoCheckbox.checked }));
 
   function selectedChoice() {
+    const value = choiceSelect.value;
+    if (CHOICE_LABELS.includes(value)) return value;
     return settings.pingjiaoChoice || "很好";
   }
 
@@ -164,6 +171,12 @@ export function mountPingjiaoUI(options = {}) {
   function applySettings(next) {
     settings = normalizePingjiaoSettings(next);
     for (const opt of choiceSelect.options) opt.selected = opt.value === settings.pingjiaoChoice;
+    if (choiceSelect.value !== settings.pingjiaoChoice) {
+      const fallback = Array.from(choiceSelect.options).find(opt => opt.value === settings.pingjiaoChoice);
+      if (fallback) {
+        for (const opt of choiceSelect.options) opt.selected = opt === fallback;
+      }
+    }
     commentInput.value = settings.pingjiaoComment;
     autoCheckbox.checked = settings.pingjiaoAutoStart;
   }
@@ -182,6 +195,7 @@ export function mountPingjiaoUI(options = {}) {
     });
     startBtn.disabled = true;
     stopBtn.hidden = false;
+    stopBtn.disabled = false;
     closeBtn.disabled = true;
     openListBtn.hidden = true;
     meter.hidden = false;
@@ -209,11 +223,16 @@ export function mountPingjiaoUI(options = {}) {
         }
       }
     });
+    runner.completed = completedKeys;
+    runner.unverified = unverifiedJobs;
     try {
       await runner.run();
     } finally {
+      for (const key of runner.completed) completedKeys.add(key);
+      for (const [key, value] of runner.unverified) unverifiedJobs.set(key, value);
       startBtn.disabled = false;
       stopBtn.hidden = true;
+      stopBtn.disabled = false;
       closeBtn.disabled = false;
       openListBtn.hidden = false;
       refreshVisibility();
@@ -226,7 +245,6 @@ export function mountPingjiaoUI(options = {}) {
     if (runner) runner.requestStop();
     stopBtn.disabled = true;
     detail.textContent = "正在停止…（已发出的请求无法撤回）";
-    win.setTimeout(() => { stopBtn.disabled = false; }, 1500);
   });
   closeBtn.addEventListener("click", () => {
     if (runner && runner.busy) return;

@@ -35,11 +35,6 @@
         </label>
       </div>
 
-      <label class="nju-check">
-        <input id="pingjiao-auto-start" name="pingjiaoAutoStart" type="checkbox">
-        <span>进入待我评教列表后自动评教</span>
-      </label>
-
       <div class="nju-actions nju-actions--popup">
         <button type="submit" class="nju-save-primary">保存</button>
         <button id="open-pingjiao" type="button">打开评教页</button>
@@ -48,6 +43,10 @@
 
       <p id="save-status" class="nju-save-status" role="status" aria-live="polite"></p>
     </form>
+    <label class="nju-check nju-standalone-check">
+      <input id="pingjiao-auto-start" type="checkbox">
+      <span>进入待我评教列表后自动评教（勾选即保存）</span>
+    </label>
 
     <script src="dist/options.bundle.js"></script>
   </body>

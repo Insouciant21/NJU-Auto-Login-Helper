@@ -48,6 +48,27 @@
     fields.pingjiaoAutoStart.checked = Boolean(settings.pingjiaoAutoStart);
   }
 
+  var autoStartDirty = false;
+  fields.pingjiaoAutoStart.addEventListener("change", function () {
+    autoStartDirty = true;
+    chrome.storage.local.set({ pingjiaoAutoStart: fields.pingjiaoAutoStart.checked }, function () {
+      if (chrome.runtime.lastError) {
+        autoStartDirty = false;
+        setStatus("评教开关保存失败，请重试");
+        return;
+      }
+      autoStartDirty = false;
+      setStatus("已自动保存评教设置");
+    });
+  });
+
+  if (chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener(function (changes, area) {
+      if (area !== "local" || !Object.prototype.hasOwnProperty.call(changes, "pingjiaoAutoStart") || autoStartDirty) return;
+      fields.pingjiaoAutoStart.checked = Boolean(changes.pingjiaoAutoStart.newValue);
+    });
+  }
+
   chrome.storage.local.get(DEFAULT_SETTINGS, function (settings) {
     if (chrome.runtime.lastError) {
       setStatus("读取设置失败，请重新打开");
@@ -58,7 +79,10 @@
 
   form.addEventListener("submit", function (event) {
     event.preventDefault();
-    chrome.storage.local.set(readForm(), function () {
+    var data = readForm();
+    // pingjiaoAutoStart is saved immediately on change; never write a stale unchecked/checked value on login save.
+    delete data.pingjiaoAutoStart;
+    chrome.storage.local.set(data, function () {
       setStatus(chrome.runtime.lastError ? "保存失败，请重试" : "已保存");
     });
   });

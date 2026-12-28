@@ -221,3 +221,15 @@
 .nju-popup .nju-actions--popup .nju-save-primary {
   grid-column: 1 / -1;
 }
+
+.nju-standalone-check {
+  margin-top: 12px;
+}
+
+.nju-standalone {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #e2e8f0;
+  display: grid;
+  gap: 8px;
+}

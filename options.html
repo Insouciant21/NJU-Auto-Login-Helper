@@ -41,10 +41,6 @@
 
         <hr class="nju-divider">
 
-        <label class="nju-check">
-          <input id="pingjiao-auto-start" name="pingjiaoAutoStart" type="checkbox">
-          <span>进入「待我评教」列表后自动评教（默认全部选「很好」并提交）</span>
-        </label>
         <p class="nju-hint">也可在评教列表页右下角的「NJU 评教助手」面板中手动选择评分与评语后开始。提交后无法撤回，非标准问卷会自动跳过。</p>
 
         <div class="nju-actions">
@@ -55,6 +51,13 @@
 
         <p id="save-status" class="nju-save-status" role="status" aria-live="polite"></p>
       </form>
+      <section class="nju-standalone">
+        <label class="nju-check">
+          <input id="pingjiao-auto-start" type="checkbox">
+          <span>进入「待我评教」列表后自动评教（勾选即保存，无需填写上方学号密码）</span>
+        </label>
+        <p class="nju-hint">默认全部选择「很好」并提交。也可在评教列表页右下角的「NJU 评教助手」面板中手动选择评分与评语后开始。提交后无法撤回。</p>
+      </section>
     </main>
 
     <script src="dist/options.bundle.js"></script>

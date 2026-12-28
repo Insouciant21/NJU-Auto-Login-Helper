@@ -5,9 +5,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node scripts/copy-ddddocr-models.mjs && esbuild src/content.js src/options.js --bundle --format=iife --outdir=dist --out-extension:.js=.bundle.js && esbuild src/pingjiao-entry.js --bundle --format=iife --outfile=dist/pingjiao.bundle.js",
+    "build": "node scripts/copy-ddddocr-models.mjs && esbuild src/content.js src/options.js src/pingjiao.js --bundle --format=iife --outdir=dist --entry-names=[name].bundle",
     "test": "node scripts/verify-build.mjs && node --test scripts/behavior.test.mjs scripts/pingjiao-core.test.mjs scripts/pingjiao-runner.test.mjs scripts/pingjiao-ui.test.mjs",
-    "watch": "node scripts/copy-ddddocr-models.mjs && esbuild src/content.js src/options.js --bundle --format=iife --outdir=dist --entry-names=[name].bundle --watch"
+    "watch": "node scripts/copy-ddddocr-models.mjs && esbuild src/content.js src/options.js src/pingjiao.js --bundle --format=iife --outdir=dist --entry-names=[name].bundle --watch"
   },
   "keywords": [],
   "author": "",
