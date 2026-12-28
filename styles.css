@@ -206,3 +206,18 @@
   font-size: 12px;
   line-height: 1.5;
 }
+
+.nju-popup .nju-actions--popup {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.nju-popup .nju-actions--popup button {
+  width: 100%;
+  font-size: 12px;
+}
+
+.nju-popup .nju-actions--popup .nju-save-primary {
+  grid-column: 1 / -1;
+}
