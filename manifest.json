@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "NJU Helper",
   "description": "NJU unified-auth login helper with captcha OCR and course evaluation helper.",
-  "version": "0.3.5",
+  "version": "0.4.0",
   "permissions": [
     "storage"
   ],

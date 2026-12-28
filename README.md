@@ -1,14 +1,17 @@
 # NJU Helper
 
-当前版本：`v0.3.5`
+当前版本：`v0.4.0`
 
 Chrome/Edge Manifest V3 扩展，支持南京大学统一身份认证自动登录与网上评教辅助。
 
 ## 下载
 
-- [下载 ZIP（推荐开发者模式安装）](https://github.com/Insouciant21/NJU-Auto-Login-Helper/releases/download/v0.3.5/nju-auto-login-helper-v0.3.5.zip)
-- [下载 CRX](https://github.com/Insouciant21/NJU-Auto-Login-Helper/releases/download/v0.3.5/nju-auto-login-helper-v0.3.5.crx)
-- [查看完整 Release](https://github.com/Insouciant21/NJU-Auto-Login-Helper/releases/tag/v0.3.5)
+- [下载 ZIP（推荐，解压后加载，无“损坏/侧载”警告）](https://github.com/Insouciant21/NJU-Auto-Login-Helper/releases/download/v0.4.0/nju-helper-v0.4.0.zip)
+- [查看完整 Release](https://github.com/Insouciant21/NJU-Auto-Login-Helper/releases/tag/v0.4.0)
+
+### 关于安装包与“损坏”提示的说明
+
+Release 只发布 ZIP 安装包（自 `v0.4.0` 起不再提供 `.crx`）。此前提供的 `.crx` 虽然格式和签名本身有效，但会触发 **Google Chrome 对非 Chrome 应用商店来源 `.crx` 的侧载限制**：外部安装后扩展卡片会提示“该扩展程序未列在 Chrome 应用商店中 / 开启开发者模式即可使用”（并带有“此扩展程序可能已损坏”的提示文本），启用开关被禁用。ZIP 解压加载不受此限制。
 
 ## 功能
 
@@ -27,6 +30,15 @@ Chrome/Edge Manifest V3 扩展，支持南京大学统一身份认证自动登�
 自动登录流程如下：填充账号密码 → 点击登录 → 获取滑块验证码 → 本地识别并模拟拖动 → 等待服务端确认。
 
 ## 安装
+
+### 方式一：下载 Release ZIP 安装（推荐）
+
+1. 下载并解压上文链接中的 `nju-helper-v0.4.0.zip`。
+2. 打开 `chrome://extensions/`（Edge 为 `edge://extensions/`），开启右上角的「开发者模式」。
+3. 点击「加载已解压的扩展程序」，选择解压出来的 `nju-helper-v0.4.0` 文件夹（确保该文件夹内直接包含 `manifest.json`）。
+4. 点击扩展图标，填写学号和密码并保存。
+
+### 方式二：从源码构建安装
 
 1. 安装依赖：`npm install`
 2. 构建扩展：`npm run build`
@@ -52,7 +64,7 @@ Windows 下无需额外安装 Node.js，`mise` 提供的 shim 会解析到 `mise
 
 ## 发布
 
-推送 `v*` 标签会触发发布工作流，自动执行构建、产物检查，并生成 ZIP/CRX 文件。
+推送与 `manifest.json` / `package.json` 版本一致的 `v*` 标签（例如 `manifest.json` 为 `0.4.0` 时推送 `v0.4.0`）会触发发布工作流，自动执行构建、产物检查，并用 `scripts/pack-release.mjs` 生成 `nju-helper-v<版本>.zip` 发布到 GitHub Release。
 
 ## 评教功能使用说明
 

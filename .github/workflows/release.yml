@@ -29,45 +29,37 @@ jobs:
         id: version
         run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
 
-      - name: Assemble release package
+      - name: Assemble release staging directory
         id: pkg
         run: |
           PKG="nju-helper-v${{ steps.version.outputs.VERSION }}"
-          mkdir -p "release/$PKG"
-          cp manifest.json "release/$PKG/"
-          cp popup.html "release/$PKG/"
-          cp options.html styles.css "release/$PKG/"
-          cp -r dist "release/$PKG/"
-          echo "PKG_DIR=release/$PKG" >> "$GITHUB_OUTPUT"
-          echo "PKG_NAME=$PKG" >> "$GITHUB_OUTPUT"
+          STAGE="release/${PKG}-src"
+          mkdir -p "${STAGE}"
+          cp manifest.json popup.html options.html styles.css "${STAGE}/"
+          cp -r dist "${STAGE}/"
+          echo "PKG_DIR=${STAGE}" >> "$GITHUB_OUTPUT"
+          echo "PKG_NAME=${PKG}" >> "$GITHUB_OUTPUT"
 
-      - name: Create ZIP
+      - name: Pack and verify ZIP
         run: |
-          cd "release/${{ steps.pkg.outputs.PKG_NAME }}"
-          zip -qr "../${{ steps.pkg.outputs.PKG_NAME }}.zip" .
+          node scripts/pack-release.mjs "${{ steps.pkg.outputs.PKG_DIR }}" "${{ steps.version.outputs.VERSION }}" release
 
-      - name: Create CRX
-        env:
-          KEY: ${{ secrets.CHROME_EXTENSION_PEM }}
+      - name: Write release notes header
         run: |
-          if [ -n "$KEY" ]; then
-            trap 'rm -f release/key.pem' EXIT
-            echo "$KEY" > release/key.pem
-            node scripts/pack-crx.mjs \
-              "release/${{ steps.pkg.outputs.PKG_NAME }}.zip" \
-              release/key.pem \
-              "release/${{ steps.pkg.outputs.PKG_NAME }}.crx"
-            rm release/key.pem
-          else
-            echo "No CHROME_EXTENSION_PEM secret set; skipping CRX (ZIP only)"
-          fi
+          cat > release/notes-header.md <<'EOF'
+          ### 安装方式
+
+          下载下方的 **ZIP 安装包**，解压后在 `chrome://extensions/`（或 `edge://extensions/`）开启「开发者模式」，点击「加载已解压的扩展程序」并选择解压后的文件夹（文件夹内应直接包含 `manifest.json`）。
+
+          ---
+          EOF
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: "v${{ steps.version.outputs.VERSION }}"
+          body_path: release/notes-header.md
           files: |
-            release/*.zip
-            release/*.crx
+            release/${{ steps.pkg.outputs.PKG_NAME }}.zip
           generate_release_notes: true
-          fail_on_unmatched_files: false
+          fail_on_unmatched_files: true
