@@ -165,7 +165,7 @@ test("popup and options have no open-pingjiao or auto-start controls and options
   const options = requireFs("options.html");
   assert.ok(!popup.includes("open-pingjiao") && !popup.includes("pingjiao-auto-start"));
   assert.ok(!options.includes("open-pingjiao") && !options.includes("pingjiao-auto-start"));
-  assert.ok(!options.includes("网上评教 → 待我评教」列表页，点击页面上的「开始评教」") === false);
+  assert.ok(options.includes("点击页面上的「开始评教」按钮，插件会自动进入「待我评教」"));
 
   const optSource = readFileSync(new URL("../src/options.js", import.meta.url), "utf8");
   const els = {};
@@ -198,3 +198,122 @@ test("watch and build both include pingjiao entry", () => {
 function requireFs(rel) {
   return readFileSync(new URL("../" + rel, import.meta.url), "utf8");
 }
+
+test("shows panel inside evaluation app without auto-clicking menu, and enters list on 开始评教 click", async () => {
+  const { window, document, storage } = makeDomEnv({}, {
+    origin: "https://ehallapp.nju.edu.cn", pathname: "/jwapp/sys/wspjyyapp/*default/index.do", hash: "#/sy"
+  });
+  let menuClicks = 0;
+  let runCount = 0;
+  const menu = document.createElement("a");
+  menu.textContent = "待我评教";
+  menu.click = () => {
+    menuClicks += 1;
+    window.location.hash = "#/xspj";
+    window.dispatchEvent(new window.Event("hashchange"));
+  };
+  document.body.appendChild(menu);
+
+  const runnerFactory = () => ({
+    completed: new Set(), unverified: new Map(), busy: false, stopRequested: false,
+    requestStop() { this.stopRequested = true; },
+    async run() { runCount += 1; return { status: "done" }; }
+  });
+  const enterList = async opts => {
+    assert.equal(opts.doc, document);
+    const menuEl = document.querySelector("a");
+    menuEl.click();
+    for (let i = 0; i < 10 && window.location.hash !== "#/xspj"; i++) await new Promise(r => setTimeout(r, 10));
+    return true;
+  };
+  const ui = mountPingjiaoUI({ enterList, doc: document, win: window, storage, runnerFactory });
+  await new Promise(r => setTimeout(r, 10));
+  window.dispatchEvent(new window.Event("hashchange"));
+  assert.equal(menuClicks, 0, "must not click menu on load or hashchange");
+  assert.equal(runCount, 0, "must not run on load or hashchange");
+  const panel = ui.host._shadow.querySelector(".panel");
+  assert.equal(panel.hidden, false, "panel is visible inside evaluation app even before reaching list");
+
+  const startBtn = Array.from(ui.host._shadow.querySelectorAll("button")).find(b => b.textContent === "开始评教");
+  startBtn.click();
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(menuClicks, 1, "clicking 开始评教 clicks 待我评教 once");
+  assert.equal(runCount, 1, "runner runs after list is reached");
+});
+
+test("does not start runner when entering list fails or is stopped", async () => {
+  const { window, document, storage } = makeDomEnv({}, {
+    origin: "https://ehallapp.nju.edu.cn", pathname: "/jwapp/sys/wspjyyapp/*default/index.do", hash: "#/sy"
+  });
+  let runCount = 0;
+  const runnerFactory = () => ({
+    completed: new Set(), unverified: new Map(), busy: false,
+    requestStop() {},
+    async run() { runCount += 1; return { status: "done" }; }
+  });
+  let rejectNav;
+  const enterList = () => new Promise((resolve, reject) => { rejectNav = reject; });
+  const ui = mountPingjiaoUI({ enterList, doc: document, win: window, storage, runnerFactory });
+  const shadow = ui.host._shadow;
+  const startBtn = Array.from(shadow.querySelectorAll("button")).find(b => b.textContent === "开始评教");
+  const stopBtn = Array.from(shadow.querySelectorAll("button")).find(b => b.textContent === "停止");
+  startBtn.click();
+  assert.equal(startBtn.disabled, true);
+  stopBtn.click();
+  rejectNav(new Error("已手动停止。"));
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(runCount, 0);
+  assert.equal(startBtn.disabled, false, "start button re-enabled after failed/cancelled navigation");
+  assert.equal(shadow.querySelector(".detail[aria-live]").textContent, "已停止");
+  assert.match(shadow.querySelectorAll(".detail")[1].textContent, /已手动停止|未提交/);
+});
+
+test("refuses to start runner while a questionnaire form is already open even on #/xspj hash", async () => {
+  const { window, document, storage } = makeDomEnv();
+  let runCount = 0;
+  let enterCalls = 0;
+  const form = document.createElement("section");
+  form.className = "txwj";
+  document.body.appendChild(form);
+  const runnerFactory = () => ({
+    completed: new Set(), unverified: new Map(), busy: false,
+    requestStop() {},
+    async run() { runCount += 1; return { status: "done" }; }
+  });
+  const ui = mountPingjiaoUI({
+    isVisible: () => true,
+    enterList: async () => { enterCalls += 1; return true; },
+    doc: document, win: window, storage, runnerFactory
+  });
+  await ui.start();
+  assert.equal(runCount, 0);
+  assert.equal(enterCalls, 0);
+});
+
+test("integration: real enterPendingList runs inside mountPingjiaoUI after 开始评教 click", async () => {
+  const { window, document, storage } = makeDomEnv({}, {
+    origin: "https://ehallapp.nju.edu.cn", pathname: "/jwapp/sys/wspjyyapp/*default/index.do", hash: "#/home"
+  });
+  let menuClicks = 0;
+  let runHash = null;
+  const menu = document.createElement("a");
+  menu.textContent = "待我评教";
+  menu.click = () => {
+    menuClicks += 1;
+    window.location.hash = "#/xspj";
+  };
+  document.body.appendChild(menu);
+
+  const runnerFactory = () => ({
+    completed: new Set(), unverified: new Map(), busy: false,
+    requestStop() {},
+    async run() { runHash = window.location.hash; return { status: "done" }; }
+  });
+  const ui = mountPingjiaoUI({
+    isVisible: () => true,
+    doc: document, win: window, storage, runnerFactory
+  });
+  await ui.start();
+  assert.equal(menuClicks, 1);
+  assert.equal(runHash, "#/xspj");
+});

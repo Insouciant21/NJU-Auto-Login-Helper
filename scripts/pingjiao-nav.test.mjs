@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { parseHTML } from "linkedom";
 import {
   buildListHashUrl,
-  createPendingListNavigator,
+  enterPendingList,
   findPendingEvaluationMenuItem,
   isEvaluationAppPage
 } from "../src/pingjiao-nav.js";
@@ -20,31 +20,14 @@ function makeEnv(html, hash = "") {
   };
   Object.defineProperty(window, "location", {
     get() { return location; },
+    set(value) {
+      location.href = String(value);
+      const idx = String(value).indexOf("#");
+      location.hash = idx >= 0 ? String(value).slice(idx) : "";
+    },
     configurable: true
   });
-  let fakeNow = 0;
-  const timers = [];
-  const setTimeoutFn = (fn, ms) => {
-    const id = timers.length + 1;
-    timers.push({ id, fn, at: fakeNow + ms });
-    return id;
-  };
-  const clearTimeoutFn = id => {
-    const idx = timers.findIndex(t => t.id === id);
-    if (idx >= 0) timers.splice(idx, 1);
-  };
-  function advance(ms) {
-    const target = fakeNow + ms;
-    while (true) {
-      timers.sort((a, b) => a.at - b.at);
-      if (!timers.length || timers[0].at > target) break;
-      const timer = timers.shift();
-      fakeNow = timer.at;
-      timer.fn();
-    }
-    fakeNow = target;
-  }
-  return { window, document, location, setTimeoutFn, clearTimeoutFn, advance };
+  return { window, document, location };
 }
 
 test("recognizes the evaluation app pages beyond just the list route", () => {
@@ -70,56 +53,83 @@ test("finds visible 待我评教 menu item and never matches 立即评教 or que
   assert.equal(found && found.id, "m1");
 });
 
-test("clicks 待我评教 menu item automatically without auto-starting evaluation", async () => {
-  const env = makeEnv('<nav><a id="menu">待我评教</a></nav><div id="status">首页</div>', "");
+test("skips disabled menu wrapper labels and prefers enabled sibling", () => {
+  const env = makeEnv(`
+    <nav><ul>
+      <li id="m1" role="menuitem" aria-disabled="true" class="bh-disabled"><span id="s1">待我评教</span></li>
+      <li id="m2" role="menuitem"><span id="s2">待我评教</span></li>
+    </ul></nav>
+  `, "/home");
+  assert.equal(findPendingEvaluationMenuItem(env.document, isVisible).id, "s2");
+  env.document.getElementById("m2").remove();
+  assert.equal(findPendingEvaluationMenuItem(env.document, isVisible), null);
+});
+
+test("enterPendingList clicks 待我评教 menu once and resolves on #/xspj without auto-submitting", async () => {
+  const env = makeEnv('<nav><a id="menu">待我评教</a></nav><div id="status">首页</div>', "/sy");
   let clicks = 0;
   env.document.getElementById("menu").click = () => {
     clicks += 1;
     env.location.hash = "#/xspj";
-    env.location.href = env.location.pathname + "?gid_=ABC123#/xspj";
   };
-  const nav = createPendingListNavigator({
-    doc: env.document, win: env.window, locationLike: () => env.location,
-    isVisible, setTimeoutFn: env.setTimeoutFn, clearTimeoutFn: env.clearTimeoutFn, checkIntervalMs: 500
+  let nowValue = 0;
+  const ok = await enterPendingList({
+    doc: env.document, win: env.window, locationLike: () => env.location, isVisible,
+    now: () => nowValue,
+    sleep: async ms => { nowValue += ms; },
+    timeoutMs: 3000
   });
-  nav.start();
-  env.advance(2000);
-  assert.equal(clicks, 1, "clicks once and stops once on the list page");
+  assert.equal(ok, true);
+  assert.equal(clicks, 1);
   assert.equal(env.location.hash, "#/xspj");
 });
 
-test("falls back to setting #/xspj hash in place when menu is not yet rendered and hash is empty", () => {
-  const env = makeEnv('<div>首页内容</div>', "");
-  const nav = createPendingListNavigator({
-    doc: env.document, win: env.window, locationLike: () => env.location,
-    isVisible, setTimeoutFn: env.setTimeoutFn, clearTimeoutFn: env.clearTimeoutFn, checkIntervalMs: 800
-  });
-  nav.start();
-  env.advance(100);
-  assert.equal(env.location.hash, "#/xspj");
-});
-
-test("does not navigate away from an open questionnaire form or other hash pages without menu", () => {
-  const env = makeEnv('<section class="txwj"><div>正在填写问卷</div></section>', "/detail");
-  const before = env.location.hash;
-  const nav = createPendingListNavigator({
-    doc: env.document, win: env.window, locationLike: () => env.location,
-    isVisible, setTimeoutFn: env.setTimeoutFn, clearTimeoutFn: env.clearTimeoutFn, checkIntervalMs: 800
-  });
-  nav.start();
-  env.advance(10000);
-  assert.equal(env.location.hash, before, "must not navigate away from open form or non-list hash pages");
-});
-
-test("caps menu click attempts to avoid infinite clicking loops", () => {
-  const env = makeEnv('<nav><a id="menu">待我评教</a></nav>', "");
+test("enterPendingList resolves immediately when already on list page without clicking", async () => {
+  const env = makeEnv('<nav><a id="menu">待我评教</a></nav>', "/xspj");
   let clicks = 0;
   env.document.getElementById("menu").click = () => { clicks += 1; };
-  const nav = createPendingListNavigator({
-    doc: env.document, win: env.window, locationLike: () => env.location,
-    isVisible, setTimeoutFn: env.setTimeoutFn, clearTimeoutFn: env.clearTimeoutFn, checkIntervalMs: 500, maxNavAttempts: 5
+  const ok = await enterPendingList({ doc: env.document, win: env.window, locationLike: () => env.location, isVisible });
+  assert.equal(ok, true);
+  assert.equal(clicks, 0);
+});
+
+test("enterPendingList falls back to setting #/xspj hash when menu is not rendered on empty-hash landing page", async () => {
+  const env = makeEnv("<div>首页内容</div>", "");
+  let nowValue = 0;
+  const ok = await enterPendingList({
+    doc: env.document, win: env.window, locationLike: () => env.location, isVisible,
+    now: () => nowValue,
+    sleep: async ms => { nowValue += ms; },
+    timeoutMs: 3000
   });
-  nav.start();
-  env.advance(30000);
-  assert.ok(clicks <= 2, "menu item is clicked at most twice per navigation session, got " + clicks);
+  assert.equal(ok, true);
+  assert.equal(env.location.hash, "#/xspj");
+});
+
+test("enterPendingList refuses to click when an open questionnaire form is visible on non-list route", async () => {
+  const env = makeEnv('<nav><a id="menu">待我评教</a></nav><section class="txwj">问卷</section>', "/history");
+  let clicks = 0;
+  env.document.getElementById("menu").click = () => { clicks += 1; };
+  await assert.rejects(() => enterPendingList({
+    doc: env.document, win: env.window, locationLike: () => env.location, isVisible, timeoutMs: 1000
+  }), /已打开的问卷/);
+  assert.equal(clicks, 0);
+  assert.equal(env.location.hash, "#/history");
+});
+
+test("enterPendingList supports manual stop and timeout without navigating non-empty hashes blindly", async () => {
+  const env = makeEnv("<div>历史记录</div>", "/lsjl");
+  let nowValue = 0;
+  await assert.rejects(() => enterPendingList({
+    doc: env.document, win: env.window, locationLike: () => env.location, isVisible,
+    now: () => nowValue,
+    sleep: async ms => { nowValue += ms; },
+    timeoutMs: 1000
+  }), /未能自动进入/);
+  assert.equal(env.location.hash, "#/lsjl");
+
+  await assert.rejects(() => enterPendingList({
+    doc: env.document, win: env.window, locationLike: () => env.location, isVisible,
+    shouldStop: () => true, timeoutMs: 1000
+  }), /已手动停止/);
 });

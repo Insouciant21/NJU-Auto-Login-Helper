@@ -1,6 +1,6 @@
-import { CHOICE_LABELS, isEvaluationListPage } from "./pingjiao-core.js";
+import { CHOICE_LABELS, defaultIsVisible, isEvaluationListPage } from "./pingjiao-core.js";
 import { MAX_COMMENT_LENGTH, PingjiaoRunner } from "./pingjiao-runner.js";
-import { createPendingListNavigator } from "./pingjiao-nav.js";
+import { enterPendingList, isEvaluationAppPage } from "./pingjiao-nav.js";
 
 export const PINGJIAO_DEFAULT_SETTINGS = Object.freeze({
   pingjiaoChoice: "很好",
@@ -82,7 +82,7 @@ export function mountPingjiaoUI(options = {}) {
   const panel = make("div", "panel");
   panel.hidden = true;
   panel.appendChild(make("h2", "", "NJU 自动评教"));
-  panel.appendChild(make("p", "", "提交后无法撤回。默认跳过非标准问卷、已有评语或已预选其他答案的问卷。"));
+  panel.appendChild(make("p", "", "点击「开始评教」会自动进入「待我评教」并开始提交。提交后无法撤回；非标准问卷或已有答案的问卷会跳过。"));
 
   const choiceLabel = make("label", "", "默认评分");
   const choiceSelect = make("select");
@@ -123,6 +123,8 @@ export function mountPingjiaoUI(options = {}) {
   let settings = { ...PINGJIAO_DEFAULT_SETTINGS };
   let userCollapsed = false;
   let runner = null;
+  let activeStop = null;
+  let starting = false;
   const completedKeys = new Set();
   const unverifiedJobs = new Map();
 
@@ -146,14 +148,15 @@ export function mountPingjiaoUI(options = {}) {
   }
 
   function refreshVisibility() {
+    const onApp = isEvaluationAppPage(win.location);
     const onList = isEvaluationListPage(win.location);
-    launcher.hidden = !onList || !panel.hidden;
-    panel.hidden = !onList ? true : panel.hidden;
+    launcher.hidden = !onApp || !panel.hidden;
+    panel.hidden = !onApp ? true : panel.hidden;
     if (!onList && runner && runner.busy) runner.requestStop();
   }
 
   function showPanel() {
-    if (!isEvaluationListPage(win.location)) return;
+    if (!isEvaluationAppPage(win.location)) return;
     userCollapsed = false;
     panel.hidden = false;
     launcher.hidden = true;
@@ -172,9 +175,9 @@ export function mountPingjiaoUI(options = {}) {
   }
 
   async function start() {
-    if (runner && runner.busy) return;
-    if (!isEvaluationListPage(win.location)) {
-      win.alert("请先在「待我评教」列表页（#/xspj）使用评教助手。");
+    if (starting || (runner && runner.busy)) return;
+    if (!isEvaluationAppPage(win.location)) {
+      win.alert("请先打开网上办事大厅的「网上评教」应用页面。");
       return;
     }
     showPanel();
@@ -182,6 +185,13 @@ export function mountPingjiaoUI(options = {}) {
       pingjiaoChoice: selectedChoice(),
       pingjiaoComment: commentInput.value
     });
+    const isVisible = options.isVisible || (el => defaultIsVisible(el, win));
+    const hasVisibleForm = Array.from(doc.querySelectorAll("section.txwj")).some(isVisible);
+    if (hasVisibleForm) {
+      progressTitle.textContent = "无法开始评教";
+      detail.textContent = "检测到当前有未关闭的问卷，请先手动关闭问卷回到「待我评教」列表后再点击「开始评教」。";
+      return;
+    }
     startBtn.disabled = true;
     stopBtn.hidden = false;
     stopBtn.disabled = false;
@@ -191,33 +201,62 @@ export function mountPingjiaoUI(options = {}) {
     meter.value = 0;
     progressTitle.textContent = "正在准备…";
     detail.textContent = "";
+    starting = true;
+    let navStopRequested = false;
+    activeStop = () => {
+      navStopRequested = true;
+      if (runner) runner.requestStop();
+    };
 
-    runner = runnerFactory({
-      doc, win, locationLike: () => win.location,
-      choice: selectedChoice(), comment: commentInput.value,
-      onProgress: event => {
-        progressTitle.textContent = event.title || "";
-        detail.textContent = event.detail || "";
-        if (event.stage === "job") {
-          const parts = String(event.title || "").split("/");
-          const cur = parseFloat(parts[0]);
-          const max = parseFloat(parts[1]);
-          if (Number.isFinite(cur) && Number.isFinite(max) && max > 0) {
-            meter.max = max;
-            meter.value = cur - 1;
-          }
-        } else if (event.stage === "done-item") {
-          meter.value = Math.min(meter.max, meter.value + 1);
-        }
-      }
-    });
-    runner.completed = completedKeys;
-    runner.unverified = unverifiedJobs;
     try {
+      if (!isEvaluationListPage(win.location)) {
+        progressTitle.textContent = "正在进入「待我评教」…";
+        await (options.enterList || enterPendingList)({
+          doc, win,
+          locationLike: () => win.location,
+          isVisible,
+          shouldStop: () => navStopRequested,
+          onStatus: text => { progressTitle.textContent = text; }
+        });
+      }
+      if (navStopRequested) {
+        progressTitle.textContent = "已停止";
+        detail.textContent = "已取消进入列表，未提交任何问卷。";
+        return;
+      }
+
+      runner = runnerFactory({
+        doc, win, locationLike: () => win.location,
+        choice: selectedChoice(), comment: commentInput.value,
+        onProgress: event => {
+          progressTitle.textContent = event.title || "";
+          detail.textContent = event.detail || "";
+          if (event.stage === "job") {
+            const parts = String(event.title || "").split("/");
+            const cur = parseFloat(parts[0]);
+            const max = parseFloat(parts[1]);
+            if (Number.isFinite(cur) && Number.isFinite(max) && max > 0) {
+              meter.max = max;
+              meter.value = cur - 1;
+            }
+          } else if (event.stage === "done-item") {
+            meter.value = Math.min(meter.max, meter.value + 1);
+          }
+        }
+      });
+      runner.completed = completedKeys;
+      runner.unverified = unverifiedJobs;
       await runner.run();
+    } catch (error) {
+      progressTitle.textContent = navStopRequested ? "已停止" : "无法开始评教";
+      detail.textContent = (error && error.message) || String(error);
     } finally {
-      for (const key of runner.completed) completedKeys.add(key);
-      for (const [key, value] of runner.unverified) unverifiedJobs.set(key, value);
+      if (runner) {
+        for (const key of runner.completed) completedKeys.add(key);
+        for (const [key, value] of runner.unverified) unverifiedJobs.set(key, value);
+      }
+      starting = false;
+      activeStop = null;
       startBtn.disabled = false;
       stopBtn.hidden = true;
       stopBtn.disabled = false;
@@ -229,7 +268,8 @@ export function mountPingjiaoUI(options = {}) {
   launcher.addEventListener("click", showPanel);
   startBtn.addEventListener("click", () => { start(); });
   stopBtn.addEventListener("click", () => {
-    if (runner) runner.requestStop();
+    if (activeStop) activeStop();
+    else if (runner) runner.requestStop();
     stopBtn.disabled = true;
     detail.textContent = "正在停止…（已发出的请求无法撤回）";
   });
@@ -243,7 +283,7 @@ export function mountPingjiaoUI(options = {}) {
 
   win.addEventListener("hashchange", () => {
     refreshVisibility();
-    if (isEvaluationListPage(win.location) && !userCollapsed) showPanel();
+    if (isEvaluationAppPage(win.location) && !userCollapsed) showPanel();
   });
 
   if (win.chrome && win.chrome.storage && win.chrome.storage.onChanged && typeof win.chrome.storage.onChanged.addListener === "function") {
@@ -261,20 +301,17 @@ export function mountPingjiaoUI(options = {}) {
     });
   }
 
-  const navigator = options.navigator || createPendingListNavigator({ doc, win });
-  navigator.start();
-
   if (storage && typeof storage.get === "function") {
     storage.get(PINGJIAO_DEFAULT_SETTINGS, stored => {
       if (win.chrome && win.chrome.runtime && win.chrome.runtime.lastError) return;
       applySettings(stored);
       refreshVisibility();
-      if (isEvaluationListPage(win.location) && !userCollapsed) showPanel();
+      if (isEvaluationAppPage(win.location) && !userCollapsed) showPanel();
     });
   } else {
     applySettings(settings);
     refreshVisibility();
-    if (isEvaluationListPage(win.location)) showPanel();
+    if (isEvaluationAppPage(win.location)) showPanel();
   }
 
   return { start, showPanel, host };
