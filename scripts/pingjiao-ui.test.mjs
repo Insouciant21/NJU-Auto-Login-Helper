@@ -61,7 +61,7 @@ test("uses the user's currently selected rating from dropdown", async () => {
     requestStop() {},
     async run() { calls.push(opts.choice); return { status: "done" }; }
   });
-  const ui = mountPingjiaoUI({ doc: document, win: window, storage, runnerFactory });
+  const ui = mountPingjiaoUI({ navigator: { start() {}, stop() {} }, doc: document, win: window, storage, runnerFactory });
   const shadow = ui.host._shadow;
   const select = shadow.querySelector("select");
   Object.defineProperty(select, "value", {
@@ -93,7 +93,7 @@ test("preserves completed and unverified records across multiple starts on the s
     };
     return r;
   };
-  const ui = mountPingjiaoUI({ doc: document, win: window, storage, runnerFactory });
+  const ui = mountPingjiaoUI({ navigator: { start() {}, stop() {} }, doc: document, win: window, storage, runnerFactory });
   await ui.start();
   await ui.start();
   assert.equal(seen[1].unverifiedBefore.has("JXB-F1"), true);
@@ -108,7 +108,7 @@ test("stops button disabled state resets immediately on rerun and end of run", a
     requestStop() {},
     run() { return new Promise(r => { release = r; }); }
   });
-  const ui = mountPingjiaoUI({ doc: document, win: window, storage, runnerFactory });
+  const ui = mountPingjiaoUI({ navigator: { start() {}, stop() {} }, doc: document, win: window, storage, runnerFactory });
   const shadow = ui.host._shadow;
   const startBtn = Array.from(shadow.querySelectorAll("button")).find(b => b.textContent === "开始评教");
   const stopBtn = Array.from(shadow.querySelectorAll("button")).find(b => b.textContent === "停止");
@@ -133,7 +133,7 @@ test("never auto-starts on load or hashchange and shows no open-pingjiao buttons
     requestStop() {},
     async run() { runCount += 1; return { status: "done" }; }
   });
-  const ui = mountPingjiaoUI({ doc: document, win: window, storage, runnerFactory });
+  const ui = mountPingjiaoUI({ navigator: { start() {}, stop() {} }, doc: document, win: window, storage, runnerFactory });
   await new Promise(r => setTimeout(r, 10));
   // Trigger hashchange into list
   window.dispatchEvent(new window.Event("hashchange"));
