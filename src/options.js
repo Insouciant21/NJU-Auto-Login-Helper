@@ -6,8 +6,7 @@
     password: "",
     autoFill: true,
     autoCaptcha: true,
-    autoLogin: true,
-    pingjiaoAutoStart: false
+    autoLogin: true
   };
 
   var form = document.querySelector("#settings-form");
@@ -17,8 +16,7 @@
     password: document.querySelector("#password"),
     autoFill: document.querySelector("#auto-fill"),
     autoCaptcha: document.querySelector("#auto-captcha"),
-    autoLogin: document.querySelector("#auto-login"),
-    pingjiaoAutoStart: document.querySelector("#pingjiao-auto-start")
+    autoLogin: document.querySelector("#auto-login")
   };
 
   function setStatus(text) {
@@ -34,8 +32,7 @@
       password: fields.password.value,
       autoFill: fields.autoFill.checked,
       autoCaptcha: fields.autoCaptcha.checked,
-      autoLogin: fields.autoLogin.checked,
-      pingjiaoAutoStart: fields.pingjiaoAutoStart.checked
+      autoLogin: fields.autoLogin.checked
     };
   }
 
@@ -45,28 +42,6 @@
     fields.autoFill.checked = Boolean(settings.autoFill);
     fields.autoCaptcha.checked = Boolean(settings.autoCaptcha);
     fields.autoLogin.checked = settings.autoLogin !== false;
-    fields.pingjiaoAutoStart.checked = Boolean(settings.pingjiaoAutoStart);
-  }
-
-  var autoStartDirty = false;
-  fields.pingjiaoAutoStart.addEventListener("change", function () {
-    autoStartDirty = true;
-    chrome.storage.local.set({ pingjiaoAutoStart: fields.pingjiaoAutoStart.checked }, function () {
-      if (chrome.runtime.lastError) {
-        autoStartDirty = false;
-        setStatus("评教开关保存失败，请重试");
-        return;
-      }
-      autoStartDirty = false;
-      setStatus("已自动保存评教设置");
-    });
-  });
-
-  if (chrome.storage.onChanged) {
-    chrome.storage.onChanged.addListener(function (changes, area) {
-      if (area !== "local" || !Object.prototype.hasOwnProperty.call(changes, "pingjiaoAutoStart") || autoStartDirty) return;
-      fields.pingjiaoAutoStart.checked = Boolean(changes.pingjiaoAutoStart.newValue);
-    });
   }
 
   chrome.storage.local.get(DEFAULT_SETTINGS, function (settings) {
@@ -79,19 +54,12 @@
 
   form.addEventListener("submit", function (event) {
     event.preventDefault();
-    var data = readForm();
-    // pingjiaoAutoStart is saved immediately on change; never write a stale unchecked/checked value on login save.
-    delete data.pingjiaoAutoStart;
-    chrome.storage.local.set(data, function () {
+    chrome.storage.local.set(readForm(), function () {
       setStatus(chrome.runtime.lastError ? "保存失败，请重试" : "已保存");
     });
   });
 
   document.querySelector("#open-login").addEventListener("click", function () {
     chrome.tabs.create({ url: "https://authserver.nju.edu.cn/authserver/login" });
-  });
-
-  document.querySelector("#open-pingjiao").addEventListener("click", function () {
-    chrome.tabs.create({ url: "https://ehallapp.nju.edu.cn/jwapp/sys/wspjyyapp/*default/index.do#/xspj" });
   });
 })();

@@ -7,7 +7,7 @@
   </head>
   <body class="nju-popup">
     <h1>NJU Helper</h1>
-    <p class="nju-popup__sub">填充学号、密码并自动识别验证码</p>
+    <p class="nju-popup__sub">自动登录，评教请在评教页点击「开始评教」</p>
 
     <form id="settings-form" class="nju-options__form">
       <label class="nju-field">
@@ -37,16 +37,11 @@
 
       <div class="nju-actions nju-actions--popup">
         <button type="submit" class="nju-save-primary">保存</button>
-        <button id="open-pingjiao" type="button">打开评教页</button>
         <button id="open-login" type="button" class="nju-secondary-full">打开登录页</button>
       </div>
 
       <p id="save-status" class="nju-save-status" role="status" aria-live="polite"></p>
     </form>
-    <label class="nju-check nju-standalone-check">
-      <input id="pingjiao-auto-start" type="checkbox">
-      <span>进入待我评教列表后自动评教（勾选即保存）</span>
-    </label>
 
     <script src="dist/options.bundle.js"></script>
   </body>

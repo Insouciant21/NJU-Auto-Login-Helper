@@ -12,12 +12,12 @@ function setupPage(hash = "#/xspj") {
   return { window, document, location };
 }
 
-test("normalizes stored pingjiao settings defensively", () => {
+test("normalizes stored pingjiao settings defensively and ignores legacy auto-start", () => {
   assert.deepEqual(normalizePingjiaoSettings({ pingjiaoChoice: "一般", pingjiaoComment: "好", pingjiaoAutoStart: 1 }), {
-    pingjiaoChoice: "一般", pingjiaoComment: "好", pingjiaoAutoStart: true
+    pingjiaoChoice: "一般", pingjiaoComment: "好"
   });
   assert.deepEqual(normalizePingjiaoSettings({ pingjiaoChoice: "满分", pingjiaoComment: "x".repeat(500) }), {
-    pingjiaoChoice: "很好", pingjiaoComment: "x".repeat(300), pingjiaoAutoStart: false
+    pingjiaoChoice: "很好", pingjiaoComment: "x".repeat(300)
   });
 });
 
@@ -124,58 +124,75 @@ test("stops button disabled state resets immediately on rerun and end of run", a
   await new Promise(r => setTimeout(r, 10));
 });
 
-test("login form save never overwrites pingjiaoAutoStart changed elsewhere and toggle saves immediately outside form", () => {
-  const optSource = readFileSync(new URL("../src/options.js", import.meta.url), "utf8");
-  const els = {};
-  for (const sel of ["#settings-form", "#save-status", "#student-id", "#password", "#auto-fill", "#auto-captcha", "#auto-login", "#pingjiao-auto-start", "#open-login", "#open-pingjiao"]) {
-    els[sel] = {
-      value: sel === "#student-id" ? "" : sel === "#password" ? "" : "",
-      checked: sel === "#pingjiao-auto-start",
-      listeners: {},
-      addEventListener(name, fn) { this.listeners[name] = fn; },
-      click() { if (this.listeners.click) this.listeners.click({ preventDefault() {} }); }
-    };
-  }
-  els["#pingjiao-auto-start"].checked = true;
-  const store = { studentId: "", password: "", autoFill: true, autoCaptcha: true, autoLogin: true, pingjiaoAutoStart: true };
-  const changeListeners = [];
-  const storage = {
-    get(defaults, cb) { cb({ ...defaults, ...store }); },
-    set(vals, cb) {
-      Object.assign(store, vals);
-      for (const fn of changeListeners) fn(Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, { newValue: v }])), "local");
-      if (cb) cb();
-    },
-    onChanged: { addListener: fn => changeListeners.push(fn) }
-  };
-  const document = { querySelector: sel => els[sel] || null };
-  const chrome = { storage: { local: storage, onChanged: storage.onChanged }, runtime: { lastError: null }, tabs: { create() {} } };
-  runInNewContext(optSource, { document, chrome, window: { setTimeout() {} } });
 
-  // Toggle off outside form -> immediately persisted without touching required fields
-  els["#pingjiao-auto-start"].checked = false;
-  els["#pingjiao-auto-start"].listeners.change();
-  assert.equal(store.pingjiaoAutoStart, false);
+test("never auto-starts on load or hashchange and shows no open-pingjiao buttons", async () => {
+  const { window, document, storage } = makeDomEnv({ pingjiaoAutoStart: true });
+  let runCount = 0;
+  const runnerFactory = () => ({
+    completed: new Set(), unverified: new Map(), busy: false,
+    requestStop() {},
+    async run() { runCount += 1; return { status: "done" }; }
+  });
+  const ui = mountPingjiaoUI({ doc: document, win: window, storage, runnerFactory });
+  await new Promise(r => setTimeout(r, 10));
+  // Trigger hashchange into list
+  window.dispatchEvent(new window.Event("hashchange"));
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(runCount, 0, "must never auto-start even if legacy pingjiaoAutoStart=true in storage");
 
-  // Simulate stale UI where checkbox was not synced and then user edits autoLogin and submits
-  els["#pingjiao-auto-start"].checked = true;
-  els["#auto-login"].checked = false;
-  els["#settings-form"].listeners.submit({ preventDefault() {} });
-  assert.equal(store.pingjiaoAutoStart, false, "stale checkbox value must not be written on login save");
-  assert.equal(store.autoLogin, false);
+  const buttons = Array.from(ui.host._shadow.querySelectorAll("button")).map(b => b.textContent);
+  assert.ok(!buttons.some(text => /打开.*评教/.test(text)), "panel must not offer opening evaluation pages");
+  // Panel starts visible on list page with explicit 开始评教 button
+  const startBtn = Array.from(ui.host._shadow.querySelectorAll("button")).find(b => b.textContent === "开始评教");
+  assert.ok(startBtn);
+
+  // Collapse panel -> launcher button becomes visible -> click reopens -> still does not auto-start
+  const closeBtn = Array.from(ui.host._shadow.querySelectorAll("button")).find(b => b.textContent === "收起");
+  closeBtn.click();
+  const launcher = Array.from(ui.host._shadow.querySelectorAll("button")).find(b => b.textContent === "NJU 评教助手");
+  launcher.click();
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(runCount, 0);
+
+  // Clicking 开始评教 runs exactly once
+  startBtn.click();
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(runCount, 1);
 });
 
-test("pingjiaoAutoStart is outside the login form in popup and options, and watch covers pingjiao entry", () => {
+test("popup and options have no open-pingjiao or auto-start controls and options.js still works", () => {
   const popup = requireFs("popup.html");
   const options = requireFs("options.html");
+  assert.ok(!popup.includes("open-pingjiao") && !popup.includes("pingjiao-auto-start"));
+  assert.ok(!options.includes("open-pingjiao") && !options.includes("pingjiao-auto-start"));
+  assert.ok(!options.includes("网上评教 → 待我评教」列表页，点击页面上的「开始评教」") === false);
+
+  const optSource = readFileSync(new URL("../src/options.js", import.meta.url), "utf8");
+  const els = {};
+  for (const sel of ["#settings-form", "#save-status", "#student-id", "#password", "#auto-fill", "#auto-captcha", "#auto-login", "#open-login"]) {
+    els[sel] = {
+      value: "", checked: true, textContent: "",
+      addEventListener(name, fn) { this["on_" + name] = fn; }
+    };
+  }
+  let saved = null;
+  const chrome = {
+    runtime: { lastError: null },
+    tabs: { create() {} },
+    storage: { local: {
+      get(defaults, cb) { cb(defaults); },
+      set(vals, cb) { saved = vals; if (cb) cb(); }
+    } }
+  };
+  runInNewContext(optSource, { document: { querySelector: s => els[s] }, chrome, window: { setTimeout() {} } });
+  els["#settings-form"].on_submit({ preventDefault() {} });
+  assert.ok(saved && Object.keys(saved).every(k => ["studentId", "password", "autoFill", "autoCaptcha", "autoLogin"].includes(k)));
+});
+
+test("watch and build both include pingjiao entry", () => {
   const pkg = JSON.parse(requireFs("package.json"));
-  const popupFormEnd = popup.indexOf("</form>");
-  assert.ok(popup.indexOf('id="pingjiao-auto-start"') > popupFormEnd);
-  const optFormEnd = options.indexOf("</form>");
-  assert.ok(options.indexOf('id="pingjiao-auto-start"') > optFormEnd);
   assert.ok(pkg.scripts.build.includes("src/pingjiao.js"));
   assert.ok(pkg.scripts.watch.includes("src/pingjiao.js"));
-  assert.ok(pkg.scripts.watch.includes("--outdir=dist"));
 });
 
 function requireFs(rel) {
