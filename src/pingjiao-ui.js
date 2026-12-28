@@ -145,8 +145,7 @@ export function mountPingjiaoUI(options = {}) {
   autoCheckbox.addEventListener("change", () => persistSettings({ pingjiaoAutoStart: autoCheckbox.checked }));
 
   function selectedChoice() {
-    const opt = Array.from(choiceSelect.querySelectorAll("option")).find(o => o.selected);
-    return (opt && opt.value) || choiceSelect.value || settings.pingjiaoChoice || "很好";
+    return settings.pingjiaoChoice || "很好";
   }
 
   function refreshVisibility() {
@@ -191,7 +190,7 @@ export function mountPingjiaoUI(options = {}) {
     progressTitle.textContent = "正在准备…";
     detail.textContent = "";
 
-      runner = runnerFactory({
+    runner = runnerFactory({
       doc, win, locationLike: () => win.location,
       choice: selectedChoice(), comment: commentInput.value,
       onProgress: event => {
@@ -245,6 +244,21 @@ export function mountPingjiaoUI(options = {}) {
       start();
     }
   });
+
+  if (win.chrome && win.chrome.storage && win.chrome.storage.onChanged && typeof win.chrome.storage.onChanged.addListener === "function") {
+    win.chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local") return;
+      const next = { ...settings };
+      let changed = false;
+      for (const key of Object.keys(PINGJIAO_DEFAULT_SETTINGS)) {
+        if (Object.prototype.hasOwnProperty.call(changes, key)) {
+          next[key] = changes[key].newValue;
+          changed = true;
+        }
+      }
+      if (changed) applySettings(next);
+    });
+  }
 
   if (storage && typeof storage.get === "function") {
     storage.get(PINGJIAO_DEFAULT_SETTINGS, stored => {
