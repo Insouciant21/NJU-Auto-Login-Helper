@@ -3,9 +3,10 @@
   "version": "0.3.5",
   "description": "NJU unified-auth login helper — Chrome extension with captcha OCR",
   "private": true,
+  "type": "module",
   "scripts": {
     "build": "node scripts/copy-ddddocr-models.mjs && esbuild src/content.js --bundle --format=iife --outfile=dist/content.bundle.js && esbuild src/options.js --bundle --format=iife --outfile=dist/options.bundle.js",
-    "test": "node scripts/verify-build.mjs && node --test scripts/behavior.test.mjs",
+    "test": "node scripts/verify-build.mjs && node --test scripts/behavior.test.mjs scripts/pingjiao-core.test.mjs",
     "watch": "node scripts/copy-ddddocr-models.mjs && esbuild src/content.js src/options.js --bundle --format=iife --outdir=dist --entry-names=[name].bundle --watch"
   },
   "keywords": [],
@@ -15,6 +16,7 @@
     "onnxruntime-web": "1.23.2"
   },
   "devDependencies": {
-    "esbuild": "^0.28.1"
+    "esbuild": "^0.28.1",
+    "linkedom": "^0.18.15"
   }
 }
