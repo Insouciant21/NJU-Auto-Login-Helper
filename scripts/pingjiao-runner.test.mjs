@@ -240,7 +240,15 @@ function createSimulatedPage() {
   const sleep = ms => { fakeNow += ms; return Promise.resolve(); };
   const now = () => fakeNow;
 
-  return { window, document, location, state, sleep, now, closeQuestionnaire, addDialog, doneSet };
+  function markServerDone(jxbid) {
+    if (doneSet.has(jxbid)) return;
+    doneSet.add(jxbid);
+    if (jxbid.startsWith("JXB-F")) state.finalTotal = Math.max(0, state.finalTotal - (jxbid === "JXB-F2" ? 2 : 1));
+    else state.assistantTotal = Math.max(0, state.assistantTotal - 1);
+    renderCards();
+  }
+
+  return { window, document, location, state, sleep, now, closeQuestionnaire, addDialog, doneSet, markServerDone };
 }
 
 function createRunner(sim, extra = {}) {
@@ -371,22 +379,41 @@ test("rejects overly long comments and invalid choice labels before running", ()
 test("rejects retry/ambiguous dialogs even with allowed confirm button text", async () => {
   for (const text of ["提交超时，是否重新提交？", "无法确认是否提交成功，是否再试一次？", "无法确定是否提交成功，是否再次提交？", "是否提交成功？", "提交失败，请重试"]) {
     const sim = createSimulatedPage();
-    let injected = false, clicks = 0;
+    sim.state.neverSucceedSubmit = true;
+    // Replace the mock form's submit outcome via wrapping press so the default mock dialog never appears:
+    // runner clicks a synthetic proxy whose click handler ONLY opens the ambiguous dialog, then marks the real form submit count.
+    let realSubmits = 0;
+    let ambiguousClicks = 0;
     const { runner } = createRunner(sim, {
       sleep: ms => {
-        if (!injected && runner.submitSent) {
-          injected = true;
-          // clear any dialog auto-opened by the mock form submit
-          sim.document.getElementById("dialogs").replaceChildren();
-          const box = sim.addDialog(text, ["确定", "取消"]);
-          box.querySelectorAll("button")[0].click = () => { clicks += 1; };
+        if (runner.submitSent) {
+          sim.state.neverSucceedSubmit = true;
+          // Ensure no other dialogs are stacked
+          if (!sim.document.querySelector(".bh-modal")) {
+            const box = sim.addDialog(text, ["确定", "取消"]);
+            box.querySelectorAll("button")[0].click = () => { ambiguousClicks += 1; };
+          }
         }
         return sim.sleep(ms);
       }
     });
+    const origPress = runner.press.bind(runner);
+    runner.press = el => {
+      if (el.tagName === "BUTTON" && el.textContent === "提交") {
+        realSubmits += 1;
+        el.click(); // triggers mock's neverSucceedSubmit dialog, immediately replaced above before polling
+        sim.document.getElementById("dialogs").replaceChildren();
+        const box = sim.addDialog(text, ["确定", "取消"]);
+        box.querySelectorAll("button")[0].click = () => { ambiguousClicks += 1; };
+        runner.submitSent = true;
+        return;
+      }
+      return origPress(el);
+    };
     const result = await runner.run();
     assert.equal(result.status, "error");
-    assert.equal(clicks, 0);
+    assert.equal(realSubmits, 1, "must click real submit exactly once");
+    assert.equal(ambiguousClicks, 0, "must never click ambiguous dialog button");
     assert.equal(runner.unverified.size, 1);
   }
 });
@@ -466,33 +493,43 @@ test("normalizes whitespace-only configured comment to empty", async () => {
   assert.equal(result.status, "done");
 });
 
-test("accepts explicit success dialog shown AFTER form has already closed", async () => {
+test("accepts explicit success dialog shown AFTER form has already closed without prior confirm", async () => {
   const sim = createSimulatedPage();
-  const events = [];
-  const { runner } = createRunner(sim, { onProgress: e => events.push(e) });
-  let closeOnNextTick = false;
+  const { runner } = createRunner(sim);
+  let delayedPending = 0;
+  let pendingJxbid = "";
+  let realSubmits = 0;
   const origPress = runner.press.bind(runner);
   runner.press = el => {
-    if (el.tagName === "BUTTON" && el.textContent === "提交") closeOnNextTick = true;
+    if (el.tagName === "BUTTON" && el.textContent === "提交") {
+      realSubmits += 1;
+      const rows = el.closest("section.txwj").querySelectorAll(".sc-panel-js");
+      const firstJxbid = rows[0].getAttribute("data-x-jxbid");
+      pendingJxbid = firstJxbid;
+      // Site closes form immediately without showing confirm dialog; server finishes slightly later
+      sim.closeQuestionnaire();
+      sim.document.getElementById("dialogs").replaceChildren();
+      delayedPending = 2;
+      runner.submitSent = true;
+      return;
+    }
     return origPress(el);
   };
   const origSleep = sim.sleep;
   runner.sleep = async ms => {
-    if (closeOnNextTick && ms === 140) {
-      closeOnNextTick = false;
-      // Close form without opening standard sim dialogs, then emit delayed explicit success dialog
-      sim.closeQuestionnaire();
-      sim.document.getElementById("dialogs").replaceChildren();
-      sim.doneSet.add("JXB-DELAYED");
-      sim.state.finalTotal = Math.max(0, sim.state.finalTotal - 1);
-      const box = sim.addDialog("提交成功", ["关闭"]);
-      box.querySelector("button").click = () => sim.document.getElementById("dialogs").replaceChildren();
+    if (runner.submitSent && delayedPending > 0) {
+      delayedPending -= 1;
+      if (delayedPending === 0) {
+        sim.markServerDone(pendingJxbid);
+        const box = sim.addDialog("提交成功", ["知道了"]);
+        box.querySelector("button").click = () => sim.document.getElementById("dialogs").replaceChildren();
+      }
     }
     return origSleep(ms);
   };
-  // Force all 3 jobs to submit in the same way by intercepting fillJob/openJob submit button via press
   const result = await runner.run();
   assert.equal(result.status, "done", JSON.stringify(result));
   assert.equal(result.done, 3);
+  assert.equal(realSubmits, 3);
   assert.equal(runner.unverified.size, 0);
 });

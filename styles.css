@@ -193,3 +193,43 @@
   min-height: 34px;
   padding: 4px 8px;
 }
+
+.nju-divider {
+  border: 0;
+  border-top: 1px solid #e2e8f0;
+  margin: 4px 0;
+}
+
+.nju-hint {
+  margin: -8px 0 0;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.nju-popup .nju-actions--popup {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.nju-popup .nju-actions--popup button {
+  width: 100%;
+  font-size: 12px;
+}
+
+.nju-popup .nju-actions--popup .nju-save-primary {
+  grid-column: 1 / -1;
+}
+
+.nju-standalone-check {
+  margin-top: 12px;
+}
+
+.nju-standalone {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #e2e8f0;
+  display: grid;
+  gap: 8px;
+}
