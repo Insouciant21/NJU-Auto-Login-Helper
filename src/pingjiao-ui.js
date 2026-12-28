@@ -1,5 +1,6 @@
 import { CHOICE_LABELS, isEvaluationListPage } from "./pingjiao-core.js";
 import { MAX_COMMENT_LENGTH, PingjiaoRunner } from "./pingjiao-runner.js";
+import { createPendingListNavigator } from "./pingjiao-nav.js";
 
 export const PINGJIAO_DEFAULT_SETTINGS = Object.freeze({
   pingjiaoChoice: "很好",
@@ -260,12 +261,15 @@ export function mountPingjiaoUI(options = {}) {
     });
   }
 
+  const navigator = options.navigator || createPendingListNavigator({ doc, win });
+  navigator.start();
+
   if (storage && typeof storage.get === "function") {
     storage.get(PINGJIAO_DEFAULT_SETTINGS, stored => {
       if (win.chrome && win.chrome.runtime && win.chrome.runtime.lastError) return;
       applySettings(stored);
       refreshVisibility();
-      if (isEvaluationListPage(win.location)) showPanel();
+      if (isEvaluationListPage(win.location) && !userCollapsed) showPanel();
     });
   } else {
     applySettings(settings);
