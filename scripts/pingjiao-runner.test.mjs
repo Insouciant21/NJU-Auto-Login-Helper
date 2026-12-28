@@ -100,7 +100,6 @@ function createSimulatedPage() {
     box.innerHTML = `<div class="bh-dialog-content">${text}</div>`;
     for (const label of buttons) {
       const b = el("button", "", label);
-      b.addEventListener("click", labelHandlers[label]);
       b.click = () => labelHandlers[label] && labelHandlers[label](box);
       box.append(b);
     }
@@ -146,7 +145,7 @@ function createSimulatedPage() {
 
   function closeQuestionnaire() {
     const existing = document.querySelector("section.txwj");
-    if (existing) existing.parentElement.remove();
+    if (existing) existing.closest(".bh-paper-pile-dialog-container").remove();
     state.openJob = null;
     renderTabs();
     renderCards();
@@ -202,6 +201,7 @@ function createSimulatedPage() {
       if (info.wjmc === "理论课程评估问卷") state.finalTotal = Math.max(0, state.finalTotal - info.names.length);
       else state.assistantTotal = Math.max(0, state.assistantTotal - info.names.length);
       const afterSuccess = () => {
+        closeAllDialogs();
         closeQuestionnaire();
         showPostSubmitPrompts();
       };
@@ -366,4 +366,102 @@ test("rejects overly long comments and invalid choice labels before running", ()
   const sim = createSimulatedPage();
   assert.throws(() => createRunner(sim, { comment: "长".repeat(MAX_COMMENT_LENGTH + 1) }), /评语长度/);
   assert.throws(() => createRunner(sim, { choice: "满分" }), /不支持的评分选项/);
+});
+
+test("rejects retry/ambiguous dialogs even with allowed confirm button text", async () => {
+  for (const text of ["提交超时，是否重新提交？", "无法确认是否提交成功，是否再试一次？", "提交失败，请重试"]) {
+    const sim = createSimulatedPage();
+    let injected = false, clicks = 0;
+    const { runner } = createRunner(sim, {
+      sleep: ms => {
+        if (!injected && runner.submitSent) {
+          injected = true;
+          // clear any dialog auto-opened by the mock form submit
+          sim.document.getElementById("dialogs").replaceChildren();
+          const box = sim.addDialog(text, ["确定", "取消"]);
+          box.querySelectorAll("button")[0].click = () => { clicks += 1; };
+        }
+        return sim.sleep(ms);
+      }
+    });
+    const result = await runner.run();
+    assert.equal(result.status, "error");
+    assert.equal(clicks, 0);
+    assert.equal(runner.unverified.size, 1);
+  }
+});
+
+test("stops if user restores radio or comment draft while filling", async () => {
+  const sim = createSimulatedPage();
+  let injected = false;
+  const { runner } = createRunner(sim, {
+    sleep: ms => {
+      if (!injected && ms === 50 && runner.busy) {
+        injected = true;
+        const form = sim.document.querySelector("section.txwj");
+        const radios = form.querySelectorAll('input[type="radio"]');
+        radios[9 * 4 + 2].checked = true; // restore "一般" on a group already planned to pick "很好"
+        const ta = form.querySelector("textarea");
+        ta.value = "刚写了一半的草稿";
+      }
+      return sim.sleep(ms);
+    }
+  });
+  const result = await runner.run();
+  assert.equal(result.status, "error");
+  assert.match(result.error, /其他答案|已有评语/);
+  assert.equal(sim.state.submittedCourses.length, 0);
+});
+
+test("closeUnverifiedForm refuses to close a different course sharing teacher/wjdm", async () => {
+  const sim = createSimulatedPage();
+  sim.state.neverSucceedSubmit = true;
+  const { runner } = createRunner(sim);
+  const first = await runner.run();
+  assert.equal(first.status, "error");
+  assert.equal(runner.unverified.size, 1);
+
+  // Simulate user manually opening another course taught by the same teacher with same wjdm
+  sim.document.getElementById("dialogs").replaceChildren();
+  const { findJobButton } = await import("../src/pingjiao-core.js");
+  // open second final course (JXB-F2) manually
+  const pendingBtn = Array.from(sim.document.querySelectorAll(".card-btn")).find(b => b.dataset.jxbid === "JXB-F2");
+  pendingBtn.click();
+  // give JXB-F2 the same teacher name as the unverified job to force collision scenario
+  for (const el of sim.document.querySelectorAll(".sc-panel-js")) el.textContent = "张老师";
+  const ta = sim.document.querySelector("textarea");
+  ta.value = "第二门课的手写草稿";
+
+  await runner.run();
+  assert.equal(sim.document.querySelector("section.txwj").querySelector("textarea").value, "第二门课的手写草稿");
+});
+
+test("never clicks underlying confirm dialog when an input dialog is stacked above it", async () => {
+  const { classifySubmitDialog } = await import("../src/pingjiao-runner.js");
+  const sim = createSimulatedPage();
+  let confirmClicks = 0;
+  const bottom = sim.addDialog("提交后无法修改，确认提交？", ["确认提交"]);
+  bottom.querySelector("button").click = () => { confirmClicks += 1; };
+  const top = sim.addDialog("请填写补充说明后再提交", ["确定"]);
+  top.innerHTML += "<input type='text' placeholder='补充说明'>";
+  assert.equal(classifySubmitDialog(sim.document, alwaysVisible), null);
+  assert.equal(confirmClicks, 0);
+});
+
+test("does not confirm a job from a same-name finished card when target card remains pending", async () => {
+  const sim = createSimulatedPage();
+  sim.state.neverSucceedSubmit = true;
+  const { runner } = createRunner(sim);
+  const res = await runner.run();
+  assert.equal(res.status, "error");
+  assert.equal(runner.completed.size, 0);
+  assert.equal(runner.unverified.size, 1);
+});
+
+test("normalizes whitespace-only configured comment to empty", async () => {
+  const sim = createSimulatedPage();
+  const { runner } = createRunner(sim, { comment: "   \n  " });
+  assert.equal(runner.comment, "");
+  const result = await runner.run();
+  assert.equal(result.status, "done");
 });

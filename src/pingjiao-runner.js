@@ -28,9 +28,11 @@ const POPUP_SELECTOR = [
   ".bh-dialog-content", ".bh-dialog-body"
 ].join(",");
 
-const DIALOG_DONE_RE = /(?:提交|评教|评价|操作)(?:已)?成功|问卷已提交|已完成评教/;
-const DIALOG_CONFIRM_RE = /(?:确定|确认|是否|要)(?:继续|立即|直接|现在)?提交|提交.{0,16}(?:不可|无法|不能|不允许|将不|将无法).{0,6}(?:修改|更改|撤销|编辑)|是否.{0,10}提交/;
+const DIALOG_NEGATIVE_RE = /超时|重试|重新提交|重新评教|再试|再提交|失败|错误|异常|无法确认|未确认是否|是否成功|未成功|尚未提交|未提交/;
+const DIALOG_DONE_RE = /(?:提交|评教|评价|操作)(?:已)?成功|问卷已(?:成功)?提交|已完成评教|感谢您的评[教价]|感谢参与评教/;
+const DIALOG_CONFIRM_RE = /(?:是否|确定|确认)(?:要|继续|立即|直接|现在)?(?:确认)?提交|提交后.{0,12}(?:不可|无法|不能|不允许)(?:再)?(?:修改|更改|撤销|编辑)/;
 const DIALOG_BUTTON_RE = /^(确认提交|确定提交|提交|确定|确认|是|好的|我知道了|知道了|好|返回列表)$/;
+const TEXT_INPUT_SELECTOR = 'textarea, input:not([type="button"]):not([type="hidden"]):not([type="submit"]), select';
 
 export const MAX_COMMENT_LENGTH = 300;
 const MAX_JOBS_PER_RUN = 100;
@@ -40,39 +42,53 @@ function assertState(condition, message) {
 }
 
 export function listBlockingPopups(doc, isVisible) {
-  return Array.from(doc.querySelectorAll(POPUP_SELECTOR))
+  const raw = Array.from(doc.querySelectorAll(POPUP_SELECTOR))
     .filter(isVisible)
     .filter(el => !el.querySelector("section.txwj, section.ckdwpj"));
+  return raw.filter(el => !raw.some(other => other !== el && other.contains(el)));
+}
+
+function dialogBodyText(el) {
+  const clone = el.cloneNode(true);
+  for (const btn of clone.querySelectorAll('a, button, [role="button"], .bh-btn, .bh-dialog-btn, input[type="button"]')) {
+    btn.remove();
+  }
+  return compact(clone.textContent || "");
+}
+
+function hasTextInputs(el) {
+  return Boolean(el.querySelector(TEXT_INPUT_SELECTOR));
 }
 
 export function classifySubmitDialog(doc, isVisible) {
   const popups = listBlockingPopups(doc, isVisible);
-  for (let i = popups.length - 1; i >= 0; i--) {
-    const el = popups[i];
-    if (el.querySelector('textarea, input:not([type="button"]):not([type="hidden"]), select')) continue;
-    const text = compact(el.innerText || textOf(el));
-    const done = DIALOG_DONE_RE.test(text);
-    const confirm = !done && DIALOG_CONFIRM_RE.test(text);
-    if (!done && !confirm) continue;
-    const controls = Array.from(el.querySelectorAll('a, button, [role="button"], .bh-btn, .bh-dialog-btn, input[type="button"]'))
-      .filter(isVisible)
-      .filter(btn => DIALOG_BUTTON_RE.test(compact(textOf(btn) || btn.value || "")) && !isControlDisabled(btn));
-    if (controls.length === 1) return { done, button: controls[0] };
-  }
-  return null;
+  if (popups.length !== 1) return null;
+  const el = popups[0];
+  if (hasTextInputs(el)) return null;
+  const text = dialogBodyText(el);
+  if (DIALOG_NEGATIVE_RE.test(text)) return null;
+  const done = DIALOG_DONE_RE.test(text);
+  const confirm = !done && DIALOG_CONFIRM_RE.test(text);
+  if (!done && !confirm) return null;
+  const controls = Array.from(el.querySelectorAll('a, button, [role="button"], .bh-btn, .bh-dialog-btn, input[type="button"]'))
+    .filter(isVisible)
+    .filter(btn => DIALOG_BUTTON_RE.test(compact(textOf(btn) || btn.value || "")) && !isControlDisabled(btn));
+  if (controls.length !== 1) return null;
+  return { done, button: controls[0], dialog: el };
 }
 
 export function findPostSubmitPrompt(doc, kindKey, isVisible) {
   if (kindKey !== "final") return null;
-  for (const box of Array.from(doc.querySelectorAll('.jqx-window[role="dialog"], [role="dialog"]')).filter(isVisible)) {
-    const title = box.querySelector("h3, [role='heading'], .jqx-window-header");
-    if (!compact(textOf(title)).includes("推荐我最喜爱老师")) continue;
+  const popups = listBlockingPopups(doc, isVisible);
+  if (popups.length !== 1 || hasTextInputs(popups[0])) return null;
+  const box = popups[0];
+  const title = box.querySelector("h3, [role='heading'], .jqx-window-header");
+  if (compact(textOf(title)).includes("推荐我最喜爱老师")) {
     const skip = Array.from(box.querySelectorAll("button")).filter(el => compact(textOf(el)) === "暂不推荐" && isVisible(el) && !isControlDisabled(el));
     if (skip.length === 1) return { type: "recommend", button: skip[0] };
   }
-  for (const box of Array.from(doc.querySelectorAll(".bh-modal")).filter(isVisible)) {
-    const message = compact(textOf(box.querySelector(".bh-dialog-content")));
-    if (!/^该教学班存在助教教师还未评教，立即去评教吗[?？]$/.test(message)) continue;
+  const message = compact(textOf(box.querySelector(".bh-dialog-content")) || dialogBodyText(box));
+  if (/^该教学班存在助教教师还未评教，立即去评教吗[?？]$/.test(message)) {
     const later = Array.from(box.querySelectorAll("a.bh-dialog-btn, button"))
       .filter(el => compact(textOf(el)) === "暂时不评" && isVisible(el) && !isControlDisabled(el));
     if (later.length === 1) return { type: "assistant", button: later[0] };
@@ -102,13 +118,14 @@ export class PingjiaoRunner {
     this.isVisible = options.isVisible || (el => defaultIsVisible(el, this.win));
     this.onProgress = options.onProgress || (() => {});
     this.choice = options.choice || DEFAULT_CHOICE;
-    this.comment = typeof options.comment === "string" ? options.comment : "";
+    const rawComment = typeof options.comment === "string" ? options.comment : "";
+    this.comment = rawComment.trim() ? rawComment : "";
 
     assertState(CHOICE_LABELS.includes(this.choice), "不支持的评分选项：" + this.choice);
     assertState(this.comment.length <= MAX_COMMENT_LENGTH, "评语长度不能超过 " + MAX_COMMENT_LENGTH + " 字。");
 
     this.completed = new Set();
-    this.unverified = new Set();
+    this.unverified = new Map();
     this.busy = false;
     this.stopRequested = false;
     this.submitSent = false;
@@ -179,15 +196,27 @@ export class PingjiaoRunner {
     const formName = body && textOf(body.querySelector(".wj-div"));
     const headers = Array.from(form.querySelectorAll(".wjzb-card-title")).filter(this.isVisible);
     const wjdms = new Set(headers.map(h => h.getAttribute("data-x-wjdm")));
-    for (const key of this.unverified) {
-      const parsed = JSON.parse(key);
-      const wjdm = parsed[3];
-      const expectedTeachers = [...parsed[5]].sort();
-      if (!wjdms.has(wjdm) || wjdms.size !== 1) continue;
-      const kind = KINDS.find(k => k.action === parsed[0]);
-      if (!kind || kind.formName !== formName) continue;
-      const teachers = [...new Set(Array.from(form.querySelectorAll(".sc-panel-js")).map(el => textOf(el)))].sort();
-      if (JSON.stringify(teachers) !== JSON.stringify(expectedTeachers)) continue;
+    const rows = Array.from(form.querySelectorAll(".wjzb-card-jskc")).filter(this.isVisible);
+    const teacherSet = new Set();
+    const jxbids = new Set();
+    const courses = new Set();
+    for (const row of rows) {
+      const teacherEl = row.querySelector(".sc-panel-js");
+      if (!teacherEl || !teacherEl.getAttribute("data-x-jxbid")) return false;
+      teacherSet.add(textOf(teacherEl));
+      jxbids.add(teacherEl.getAttribute("data-x-jxbid"));
+      const courseText = textOf(row.querySelector(".sc-panel-kc"));
+      if (courseText) courses.add(compact(courseText));
+    }
+    for (const job of this.unverified.values()) {
+      const expectedTeachers = [...job.names].sort();
+      const actualTeachers = [...teacherSet].sort();
+      if (wjdms.size !== 1 || !wjdms.has(job.wjdm)) continue;
+      const kind = getKind(job.kindKey);
+      if (kind.formName !== formName) continue;
+      if (jxbids.size !== 1 || !jxbids.has(job.jxbid)) continue;
+      if (courses.size !== 1 || !courses.has(compact(job.course))) continue;
+      if (JSON.stringify(actualTeachers) !== JSON.stringify(expectedTeachers)) continue;
       const wrapper = form.closest(".bh-paper-pile-dialog-container");
       const closeIcons = wrapper ? Array.from(wrapper.querySelectorAll(".bh-paper-pile-closeIcon")).filter(this.isVisible) : [];
       if (closeIcons.length !== 1) return false;
@@ -261,15 +290,34 @@ export class PingjiaoRunner {
     const plan = inspect(false);
     this.assertNoPopups();
 
-    for (let i = 0; i < plan.radioSteps.length; i++) {
+    const assertRadioStillClean = radio => {
       this.assertSameForm(form);
+      this.assertNoPopups();
+      const group = radio.name;
+      const groupRadios = group
+        ? Array.from(form.querySelectorAll('input[type="radio"]')).filter(r => r.name === group)
+        : [radio];
+      assertState(!groupRadios.some(r => r !== radio && r.checked), "检测到同组已有其他答案，为避免覆盖已停止。");
+      const targetOption = groupRadios.find(r => {
+        const optionText = r.getAttribute("data-x-dafxsm") || textOf(r.closest("label"));
+        return compact(optionText) === plan.choice;
+      });
+      assertState(targetOption === radio, "目标选项定位失效，已停止。");
+      if (this.comment) {
+        for (const field of form.querySelectorAll("textarea")) {
+          assertState(!String(field.value || ""), "检测到已有评语，为避免覆盖已停止。");
+        }
+      }
+    };
+
+    for (let i = 0; i < plan.radioSteps.length; i++) {
       const { radio } = plan.radioSteps[i];
+      assertRadioStillClean(radio);
       const label = radio.closest("label");
       if (!radio.checked) this.press(label && compact(textOf(label)) === plan.choice && this.isVisible(label) ? label : radio);
       if (!radio.checked) {
         await this.sleep(450);
-        this.assertSameForm(form);
-        this.assertNoPopups();
+        assertRadioStillClean(radio);
         if (!radio.checked) this.press(radio);
       }
       assertState(radio.checked, "未能选中「" + plan.choice + "」，已停止。");
@@ -278,6 +326,9 @@ export class PingjiaoRunner {
 
     for (const step of plan.commentSteps) {
       this.assertSameForm(form);
+      this.assertNoPopups();
+      assertState(String(step.field.value || "") === "" && !step.field.disabled && !step.field.readOnly,
+        "写评语前检测到评语框非空或不可编辑，已停止以防覆盖。");
       setTextareaValue(this.doc, step.field, step.value);
     }
 
@@ -299,10 +350,13 @@ export class PingjiaoRunner {
       const course = raw.split("--").slice(1).join("--").trim() || raw;
       return course === job.course;
     });
-    if (same.some(card => isFinishedStatus(textOf(card.querySelector(".title .bh-tag"))))) return true;
-    if (same.length > 0) return false;
-    return Boolean(job.beforeCount != null && getTabTotal(this.doc, kind, this.isVisible) === job.beforeCount - job.names.length) ||
-      (job.beforeCards > 1 && cardCount === job.beforeCards - 1);
+    if (same.some(card => !isFinishedStatus(textOf(card.querySelector(".title .bh-tag"))))) return false;
+    const totalNow = getTabTotal(this.doc, kind, this.isVisible);
+    const countDecreased = Boolean(job.beforeCount != null && totalNow != null && totalNow < job.beforeCount) ||
+      cardCount < job.beforeCards;
+    if (same.length === 0) return countDecreased;
+    if (same.length === 1) return countDecreased || job.submitAccepted === true;
+    return countDecreased && job.submitAccepted === true;
   }
 
   async submitJob(form, job, submitButton) {
@@ -319,36 +373,40 @@ export class PingjiaoRunner {
 
     await this.waitFor(() => {
       const now = this.now();
-      if (confirmed || accepted || !this.isVisible(form)) {
-        const extra = findPostSubmitPrompt(this.doc, job.kindKey, this.isVisible);
-        if (extra && !handledPrompts.has(extra.type)) {
-          handledPrompts.add(extra.type);
-          this.press(extra.button);
-          leftAt = 0;
-          return false;
+      const popups = listBlockingPopups(this.doc, this.isVisible);
+      if (popups.length > 0) {
+        if (confirmed || accepted || !this.isVisible(form)) {
+          const extra = findPostSubmitPrompt(this.doc, job.kindKey, this.isVisible);
+          if (extra && !handledPrompts.has(extra.type)) {
+            handledPrompts.add(extra.type);
+            this.press(extra.button);
+            leftAt = 0;
+            return false;
+          }
         }
+        if (popups.length === 1 && (confirmed || accepted || this.isVisible(form))) {
+          const modal = classifySubmitDialog(this.doc, this.isVisible);
+          if (modal) {
+            if (modal.done && !accepted) {
+              accepted = true;
+              job.submitAccepted = true;
+              successAt = now;
+              this.press(modal.button);
+              return false;
+            }
+            if (!modal.done && !confirmed && !accepted && this.isVisible(form)) {
+              this.assertSameForm(form);
+              inspectQuestionnaire(this.doc, form, job, {
+                isVisible: this.isVisible, choice: this.choice, comment: this.comment, verifyFilled: true
+              });
+              confirmed = true;
+              this.press(modal.button);
+              return false;
+            }
+          }
+        }
+        return false;
       }
-
-      const modal = classifySubmitDialog(this.doc, this.isVisible);
-      if (modal) {
-        if (modal.done && !accepted) {
-          accepted = true;
-          successAt = now;
-          this.press(modal.button);
-          return false;
-        }
-        if (!modal.done && !confirmed && !accepted && this.isVisible(form)) {
-          this.assertSameForm(form);
-          inspectQuestionnaire(this.doc, form, job, {
-            isVisible: this.isVisible, choice: this.choice, comment: this.comment, verifyFilled: true
-          });
-          confirmed = true;
-          this.press(modal.button);
-          return false;
-        }
-      }
-
-      if (listBlockingPopups(this.doc, this.isVisible).length > 0) return false;
       if (this.isVisible(form)) {
         if (accepted && !closed && now - successAt > 1600) {
           const wrapper = form.closest(".bh-paper-pile-dialog-container");
@@ -415,13 +473,13 @@ export class PingjiaoRunner {
       }
 
       const allNotices = [...notices, ...skipped];
-      const summary = "共确认提交 " + done + " 份 · " + people + " 人次" + (this.completed.size > done ? "（含此前已提交 " + this.completed.size + " 份）" : "");
+      const summary = "本轮确认提交 " + done + " 份 · " + people + " 人次" + (this.completed.size > done ? "；本页累计确认提交 " + this.completed.size + " 份" : "");
       const result = { status: allNotices.length ? "partial" : "done", done, people, notices: allNotices, summary };
       this.onProgress({ stage: "finished", title: allNotices.length ? "处理结束，部分项目需核对" : (done || this.completed.size ? "全部待评问卷已提交" : "没有待评问卷"), detail: [summary, ...allNotices].join("\n"), result });
       return result;
     } catch (error) {
       const message = (error && error.message) || String(error);
-      if (this.submitSent && current && !this.completed.has(current.key)) this.unverified.add(current.key);
+      if (this.submitSent && current && !this.completed.has(current.key)) this.unverified.set(current.key, current);
       const detail = [current ? current.course : "", message,
         this.submitSent && current ? "这份问卷已点击提交但结果未确认，本页已将其锁定以防重复提交。" : ""].filter(Boolean).join("：");
       const result = { status: this.stopRequested ? "stopped" : "error", done, people, error: message, detail };
