@@ -1,5 +1,4 @@
 import {
-  EVALUATION_LIST_HASH,
   EVALUATION_ORIGIN,
   EVALUATION_PATH_PREFIX,
   compact,
@@ -22,15 +21,23 @@ export function isWithinQuestionnaire(el) {
   return Boolean(el && el.closest("section.txwj, .bh-paper-pile-body, .pj-card, .ckdwpj"));
 }
 
-export function findPendingEvaluationMenuItem(doc, isVisible = el => defaultIsVisible(el, doc.defaultView)) {
+export function isMenuItemDisabled(el) {
+  const control = el && typeof el.closest === "function"
+    ? el.closest('li, a, button, [role="menuitem"], [role="tab"], .menu-item, .nav-item') || el
+    : el;
+  return isControlDisabled(el) || isControlDisabled(control);
+}
+
+function findRawMenuLabels(doc, isVisible) {
   const candidates = Array.from(doc.querySelectorAll(MENU_SELECTOR)).filter(el => {
-    if (!isVisible(el) || isControlDisabled(el)) return false;
-    if (isWithinQuestionnaire(el)) return false;
+    if (!isVisible(el) || isWithinQuestionnaire(el)) return false;
     return compact(textOf(el)) === "待我评教";
   });
-  // Keep only innermost matches (leaf label + clickable wrapper can both have the exact text).
-  const leaves = candidates.filter(el => !candidates.some(other => other !== el && el.contains(other)));
-  // If multiple distinct top-level menu items both say 待我评教, prefer visible ones; still only click one.
+  return candidates.filter(el => !candidates.some(other => other !== el && el.contains(other)));
+}
+
+export function findPendingEvaluationMenuItem(doc, isVisible = el => defaultIsVisible(el, doc.defaultView)) {
+  const leaves = findRawMenuLabels(doc, isVisible).filter(el => !isMenuItemDisabled(el));
   return leaves.length > 0 ? leaves[0] : null;
 }
 
@@ -41,82 +48,51 @@ export function buildListHashUrl(href) {
   return url.href;
 }
 
-export function createPendingListNavigator(options = {}) {
+export async function enterPendingList(options = {}) {
   const doc = options.doc;
   const win = options.win;
   const locationLike = options.locationLike || (() => win.location);
   const isVisible = options.isVisible || (el => defaultIsVisible(el, win));
-  const setTimeoutFn = options.setTimeoutFn || ((fn, ms) => win.setTimeout(fn, ms));
-  const clearTimeoutFn = options.clearTimeoutFn || (id => win.clearTimeout(id));
-  const checkIntervalMs = options.checkIntervalMs ?? 800;
-  const maxNavAttempts = options.maxNavAttempts ?? 5;
+  const sleep = options.sleep || (ms => new Promise(resolve => win.setTimeout(resolve, ms)));
+  const now = options.now || (() => Date.now());
+  const shouldStop = options.shouldStop || (() => false);
+  const onStatus = options.onStatus || (() => {});
+  const timeoutMs = options.timeoutMs ?? 10000;
 
-  let navTimer = null;
-  let stopped = false;
-  let attempts = 0;
-
-  function stop() {
-    stopped = true;
-    if (navTimer != null) clearTimeoutFn(navTimer);
-    navTimer = null;
+  if (!isEvaluationAppPage(locationLike())) {
+    throw new Error("请在「网上评教」应用页面中使用评教助手。");
   }
 
-  function hasOpenForm() {
-    return Array.from(doc.querySelectorAll("section.txwj")).some(isVisible);
-  }
+  const deadline = now() + timeoutMs;
+  let menuClickSent = false;
+  let hashFallbackDone = false;
+  onStatus("正在进入「待我评教」列表…");
 
-  function scheduleNext() {
-    if (stopped) return;
-    navTimer = setTimeoutFn(() => {
-      navTimer = null;
-      tick();
-    }, checkIntervalMs);
-  }
-
-  function tick() {
-    if (stopped) return;
+  while (true) {
+    if (shouldStop()) throw new Error("已手动停止。");
     const loc = locationLike();
-    if (!isEvaluationAppPage(loc) || isEvaluationListPage(loc)) {
-      stop();
-      return;
-    }
-    if (attempts >= maxNavAttempts) {
-      stop();
-      return;
-    }
-    attempts += 1;
-    // Never navigate away from an open questionnaire.
-    if (hasOpenForm()) {
-      stop();
-      return;
-    }
+    if (!isEvaluationAppPage(loc)) throw new Error("页面已离开「网上评教」应用，已停止。");
 
-    const item = findPendingEvaluationMenuItem(doc, isVisible);
-    if (item) {
-      // Only click each stable menu item a couple of times if navigation is slow.
-      const stateKey = "njuPingjiaoClickedCount";
-      const count = Number(item.dataset ? item.dataset[stateKey] || 0 : 0);
-      if (count < 2) {
-        if (item.dataset) item.dataset[stateKey] = String(count + 1);
+    const openForms = Array.from(doc.querySelectorAll("section.txwj")).filter(isVisible);
+    if (openForms.length > 0) {
+      throw new Error("检测到已打开的问卷，请先手动关闭问卷回到「待我评教」列表后再点击「开始评教」。");
+    }
+    if (isEvaluationListPage(loc)) return true;
+    if (now() >= deadline) break;
+
+    if (!menuClickSent) {
+      const item = findPendingEvaluationMenuItem(doc, isVisible);
+      if (item) {
+        menuClickSent = true;
         item.click();
+      } else if (!hashFallbackDone &&
+        findRawMenuLabels(doc, isVisible).length === 0 &&
+        (!loc.hash || loc.hash === "#" || loc.hash === "#/")) {
+        hashFallbackDone = true;
+        if (win.location) win.location.hash = "#/xspj";
       }
-      scheduleNext();
-      return;
     }
-
-    // Fallback only on the application's landing page (no route yet), preserving gid_ query params.
-    if (!loc.hash || loc.hash === "#" || loc.hash === "#/") {
-      if (win.location) win.location.hash = "#/xspj";
-    }
-    scheduleNext();
+    await sleep(200);
   }
-
-  function start() {
-    if (navTimer != null) return;
-    stopped = false;
-    attempts = 0;
-    tick();
-  }
-
-  return { start, stop };
+  throw new Error("未能自动进入「待我评教」列表，请手动点击左侧「待我评教」后再点击「开始评教」。");
 }
