@@ -142,9 +142,11 @@ export function getActivePanel(doc, kind, isVisible) {
 
 export function isCategoryLoaded(doc, kind, panel, isVisible) {
   if (!panel) return false;
-  if (queryShown(panel, ".pj-card", isVisible).length > 0) return true;
-  return getTabTotal(doc, kind, isVisible) === 0 ||
-    /暂无数据|暂无.*评教|没有.*问卷/.test(textOf(panel));
+  const total = getTabTotal(doc, kind, isVisible);
+  const cardCount = queryShown(panel, ".pj-card", isVisible).length;
+  if (total != null && total > 0) return cardCount >= total;
+  if (cardCount > 0) return true;
+  return total === 0 || /暂无数据|暂无.*评教|没有.*问卷/.test(textOf(panel));
 }
 
 export function isFinishedStatus(status) {
@@ -170,6 +172,9 @@ export function readCategoryCards(doc, kind, isVisible = element => defaultIsVis
     const buttons = queryShown(card, ".card-btn", isVisible).filter(button =>
       button.getAttribute("data-action") === kind.action && compact(textOf(button)) === "立即评教");
 
+    if (status === "待参加" && buttons.length > 1) {
+      throw new Error((course || "未命名课程") + " 存在多个「立即评教」入口，已停止。");
+    }
     if (status !== "待参加" || buttons.length !== 1) {
       if (!isFinishedStatus(status)) {
         unknown.push((course || "未命名课程") + "（" + (status || "状态不明") + "）");
@@ -269,17 +274,18 @@ export function inspectQuestionnaire(doc, form, job, options = {}) {
 
       if (isComment) {
         const field = requireSingle(queryShown(row, "textarea", isVisible), reason + " 评语框异常。");
-        const current = String(field.value || "").trim();
+        const current = String(field.value || "");
         if (verifyFilled) {
-          assertCondition(field.value === comment, reason + " 评语内容不一致。");
+          assertCondition(current === comment, reason + " 评语内容不一致。");
         } else {
-          assertCondition(!current, reason + " 已有评语，为避免覆盖已停止。");
+          assertCondition(current === "", reason + " 已有评语，为避免覆盖已停止。");
           if (comment.trim()) commentSteps.push({ field, value: comment, teacher: teacherName });
         }
         continue;
       }
 
-      const radios = queryShown(row, 'input[type="radio"]', isVisible);
+      const allRadios = Array.from(row.querySelectorAll('input[type="radio"]'));
+      const radios = allRadios.filter(isVisible);
       assertCondition(radios.length === CHOICE_LABELS.length, reason + " 选项数量有变。");
       const group = radios[0].name;
       assertCondition(group && !groups.has(group) && radios.every(radio => !radio.disabled && radio.name === group),
@@ -296,7 +302,7 @@ export function inspectQuestionnaire(doc, form, job, options = {}) {
         const optionText = radio.getAttribute("data-x-dafxsm") || textOf(radio.closest("label"));
         return compact(optionText) === choice;
       });
-      const checkedOther = radios.some(radio => radio.checked && radio !== target);
+      const checkedOther = allRadios.some(radio => radio.checked && radio !== target);
       assertCondition(!checkedOther && (!verifyFilled || target.checked),
         reason + (verifyFilled ? " 未成功选中目标选项。" : " 已有其他答案，未改动。"));
       if (!target.checked) radioSteps.push({ radio: target, teacher: teacherName, questionIndex: titleIndex });

@@ -192,3 +192,32 @@ test("rejects altered titles, option sets, or pre-selected different answers", (
   preCheckedOther.querySelectorAll('input[type="radio"]')[1].checked = true;
   assert.throws(() => inspectQuestionnaire(preCheckedOther.ownerDocument, preCheckedOther, job, { isVisible: alwaysVisible }), /已有其他答案/);
 });
+
+test("hardening: partial list loading, duplicate entry buttons, hidden radios, whitespace comments", () => {
+  const { document, container } = makeListDoc({ finalCount: 2 });
+  addCard(container, 1);
+  assert.throws(() => readCategoryCards(document, KINDS[0], alwaysVisible), /尚未加载完成/);
+
+  const { document: doc2, container: c2 } = makeListDoc({ finalCount: 1 });
+  const first = addCard(c2, 1);
+  const dupBtn = first.querySelector(".card-btn").cloneNode(true);
+  first.append(dupBtn);
+  assert.throws(() => readCategoryCards(doc2, KINDS[0], alwaysVisible), /多个「立即评教」入口/);
+
+  const kind = getKind("final");
+  const job = { kindKey: "final", course: "线性代数", names: ["张老师"], wjdm: "WJ1", jxbid: "JXB1" };
+  const hiddenCheckedForm = buildForm(kind);
+  const firstRow = hiddenCheckedForm.querySelector(".wjzb-card-jskc");
+  const hiddenRadio = hiddenCheckedForm.ownerDocument.createElement("input");
+  hiddenRadio.setAttribute("type", "radio");
+  hiddenRadio.setAttribute("name", firstRow.querySelector("input").name);
+  hiddenRadio.checked = true;
+  firstRow.append(hiddenRadio);
+  const visibleOnly = el => !el.hidden;
+  hiddenRadio.hidden = true;
+  assert.throws(() => inspectQuestionnaire(hiddenCheckedForm.ownerDocument, hiddenCheckedForm, job, { isVisible: visibleOnly }), /已有其他答案/);
+
+  const whitespaceForm = buildForm(kind);
+  whitespaceForm.querySelector("textarea").value = "   ";
+  assert.throws(() => inspectQuestionnaire(whitespaceForm.ownerDocument, whitespaceForm, job, { isVisible: alwaysVisible }), /已有评语/);
+});
